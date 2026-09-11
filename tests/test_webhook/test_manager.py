@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import ssl
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -93,6 +94,14 @@ class TestWebhookManagerInit:
 
         # 7.5 часов = 27000 секунд
         assert manager._resubscribe_interval == 27000.0
+
+    def test_stores_ssl_context(self, dispatcher: MagicMock, bot: AsyncMock) -> None:
+        from maxogram.webhook.manager import WebhookManager
+
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        manager = WebhookManager(dispatcher=dispatcher, bot=bot, ssl_context=context)
+
+        assert manager._ssl_context is context
 
 
 class TestWebhookManagerSubscription:
@@ -374,3 +383,30 @@ class TestWebhookManagerLifecycle:
 
                 await manager._shutdown()
                 dispatcher.emit_shutdown.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_setup_passes_ssl_context_to_tcp_site(
+        self, dispatcher: MagicMock, bot: AsyncMock
+    ) -> None:
+        """SSL-контекст передаётся встроенному HTTPS-серверу."""
+        from maxogram.webhook.manager import WebhookManager
+
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        manager = WebhookManager(
+            dispatcher=dispatcher,
+            bot=bot,
+            ssl_context=context,
+            resubscribe_interval=100.0,
+        )
+
+        with patch("aiohttp.web.AppRunner") as runner_cls:
+            runner = AsyncMock()
+            runner_cls.return_value = runner
+            with patch("aiohttp.web.TCPSite") as site_cls:
+                site = AsyncMock()
+                site_cls.return_value = site
+
+                await manager._setup("https://example.com/webhook")
+                await manager._shutdown()
+
+        site_cls.assert_called_once_with(runner, "0.0.0.0", 8080, ssl_context=context)

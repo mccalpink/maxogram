@@ -5,6 +5,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- Настраиваемые `ssl_context` и `aiohttp` connector для проверки доверенного CA
+  в исходящих API-запросах и прямого HTTPS webhook-сервера
+
 ## [1.1.0] - 2026-03-25
 
 ### Fixed

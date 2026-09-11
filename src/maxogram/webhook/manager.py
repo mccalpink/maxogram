@@ -12,6 +12,8 @@ from aiohttp import web
 from maxogram.webhook.handler import WebhookHandler
 
 if TYPE_CHECKING:
+    import ssl
+
     from maxogram.client.bot import Bot
     from maxogram.dispatcher.dispatcher import Dispatcher
 
@@ -46,6 +48,7 @@ class WebhookManager:
         resubscribe_interval: float = _DEFAULT_RESUBSCRIBE_INTERVAL,
         close_bot_session: bool = True,
         handle_signals: bool = True,
+        ssl_context: ssl.SSLContext | None = None,
     ) -> None:
         self._dispatcher = dispatcher
         self._bot = bot
@@ -56,6 +59,7 @@ class WebhookManager:
         self._resubscribe_interval = resubscribe_interval
         self._close_bot_session = close_bot_session
         self._handle_signals = handle_signals
+        self._ssl_context = ssl_context
 
         self._handler = WebhookHandler(dispatcher=dispatcher, bot=bot)
         self._runner: web.AppRunner | None = None
@@ -131,11 +135,17 @@ class WebhookManager:
         self._runner = web.AppRunner(app)
         await self._runner.setup()
 
-        site = web.TCPSite(self._runner, self._host, self._port)
+        site = web.TCPSite(
+            self._runner,
+            self._host,
+            self._port,
+            ssl_context=self._ssl_context,
+        )
         await site.start()
 
         logger.info(
-            "Webhook server запущен: http://%s:%s%s",
+            "Webhook server запущен: %s://%s:%s%s",
+            "https" if self._ssl_context else "http",
             self._host,
             self._port,
             self._path,

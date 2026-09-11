@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import ssl
+from unittest.mock import MagicMock, patch
 
 import aresponses
 import pytest
@@ -496,6 +498,50 @@ class TestSessionClose:
         """close() без созданной сессии — не падает."""
         session = AiohttpSession()
         await session.close()  # Не должно бросить исключение
+
+
+class TestSessionTLSConfiguration:
+    """Настройка TLS и транспортного connector для API-сессии."""
+
+    def test_connector_and_ssl_context_are_mutually_exclusive(self) -> None:
+        connector = MagicMock()
+        context = ssl.create_default_context()
+
+        with pytest.raises(ValueError, match="connector.*ssl_context"):
+            AiohttpSession(connector=connector, ssl_context=context)
+
+    @pytest.mark.asyncio
+    async def test_custom_connector_is_forwarded_to_client_session(self) -> None:
+        connector = MagicMock()
+        session = AiohttpSession(connector=connector)
+        client_session = MagicMock()
+
+        with patch("aiohttp.ClientSession", return_value=client_session) as factory:
+            assert await session._get_session() is client_session
+
+        factory.assert_called_once_with(
+            json_serialize=session._json_dumps,
+            connector=connector,
+        )
+
+    @pytest.mark.asyncio
+    async def test_ssl_context_creates_tcp_connector(self) -> None:
+        context = ssl.create_default_context()
+        session = AiohttpSession(ssl_context=context)
+        client_session = MagicMock()
+
+        with (
+            patch("aiohttp.TCPConnector") as connector_factory,
+            patch("aiohttp.ClientSession", return_value=client_session) as session_factory,
+        ):
+            connector = connector_factory.return_value
+            assert await session._get_session() is client_session
+
+        connector_factory.assert_called_once_with(ssl=context)
+        session_factory.assert_called_once_with(
+            json_serialize=session._json_dumps,
+            connector=connector,
+        )
 
 
 # --- GET пустое body ---

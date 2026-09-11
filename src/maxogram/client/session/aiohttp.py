@@ -11,6 +11,7 @@ from maxogram.client.session.base import BaseSession
 from maxogram.exceptions import MaxNetworkError, MaxTooManyRequestsError
 
 if TYPE_CHECKING:
+    import ssl
     from collections.abc import AsyncGenerator
 
     from maxogram.methods.base import MaxMethod
@@ -32,18 +33,29 @@ class AiohttpSession(BaseSession):
         self,
         proxy: str | None = None,
         max_retries: int = 3,
+        *,
+        connector: aiohttp.BaseConnector | None = None,
+        ssl_context: ssl.SSLContext | None = None,
         **kwargs: Any,
     ) -> None:
+        if connector is not None and ssl_context is not None:
+            raise ValueError("connector and ssl_context are mutually exclusive")
         super().__init__(**kwargs)
         self._proxy = proxy
         self._max_retries = max_retries
+        self._connector = connector
+        self._ssl_context = ssl_context
         self._session: aiohttp.ClientSession | None = None
 
     async def _get_session(self) -> aiohttp.ClientSession:
         """Получить или создать aiohttp ClientSession (lazy)."""
         if self._session is None or self._session.closed:
+            connector = self._connector
+            if connector is None and self._ssl_context is not None:
+                connector = aiohttp.TCPConnector(ssl=self._ssl_context)
             self._session = aiohttp.ClientSession(
                 json_serialize=self._json_dumps,
+                connector=connector,
             )
         return self._session
 
