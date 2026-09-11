@@ -48,6 +48,33 @@ manager = WebhookManager(
 await manager.start("https://example.com/webhook")
 ```
 
+MAX принимает webhook только на внешнем HTTPS URL через публичный порт 443.
+Встроенный сервер обычно оставляют на HTTP-порту 8080 за Nginx/Caddy:
+reverse proxy завершает TLS и проксирует запросы внутрь приложения.
+
+Для прямого HTTPS в aiohttp передайте серверный `SSLContext`:
+
+```python
+import ssl
+
+server_ssl_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+server_ssl_context.load_cert_chain("/etc/ssl/webhook/fullchain.pem", "/etc/ssl/webhook/key.pem")
+
+manager = WebhookManager(
+    dp,
+    bot,
+    host="0.0.0.0",
+    port=443,
+    ssl_context=server_ssl_context,
+)
+await manager.start("https://example.com/webhook")
+```
+
+Для исходящих запросов к API отдельный доверенный CA задаётся через
+`AiohttpSession(ssl_context=...)` или готовый `aiohttp.TCPConnector`. Проверку
+сертификатов отключать нельзя. Для production также рекомендуется включать
+secret webhook; Long Polling предназначен для разработки.
+
 ## Архитектура
 
 - **`WebhookHandler`** — принимает POST, парсит JSON в discriminated union `Update` через Pydantic `TypeAdapter`, передаёт в `dispatcher.feed_update()`. Неизвестные `update_type` пропускаются с 200 OK (чтобы Max не отписал webhook)

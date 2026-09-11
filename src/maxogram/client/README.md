@@ -46,6 +46,30 @@ bot = Bot(
 )
 ```
 
+### Кастомный центр сертификации
+
+Если окружению нужен отдельный доверенный CA bundle (например, сертификат
+Минцифры), создайте проверяющий `SSLContext` и передайте его в
+`AiohttpSession`:
+
+```python
+import ssl
+
+from maxogram.client import Bot
+from maxogram.client.session.aiohttp import AiohttpSession
+
+api_ssl_context = ssl.create_default_context(cafile="/etc/ssl/max/ca-bundle.pem")
+bot = Bot(
+    token="your_token",
+    session=AiohttpSession(ssl_context=api_ssl_context),
+)
+```
+
+Для более тонкой настройки транспорта можно передать готовый
+`aiohttp.TCPConnector(ssl=api_ssl_context)` через `connector`. Параметры
+`connector` и `ssl_context` взаимоисключающие. Не используйте `ssl=False` и
+не отключайте проверку сертификата или hostname.
+
 ## Архитектура
 
 ```

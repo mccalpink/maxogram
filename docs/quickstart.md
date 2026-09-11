@@ -254,13 +254,45 @@ manager = WebhookManager(
 )
 
 import asyncio
-asyncio.run(manager.start())
+asyncio.run(manager.start("https://example.com/webhook"))
 ```
 
 `WebhookManager` автоматически:
 - Подписывает webhook при старте
 - Переподписывается каждые 7.5 часов (Max отписывает через 8ч)
 - Отписывается и останавливает сервер при shutdown
+
+MAX принимает webhook только по внешнему HTTPS URL на публичном порту 443.
+Обычная production-схема — оставить встроенный aiohttp-сервер на внутреннем
+порту 8080 и проксировать к нему запросы через Nginx или Caddy, которые
+завершают TLS. Сертификат должен быть доверенным MAX, включая сертификат
+Минцифры при использовании соответствующей инфраструктуры.
+
+Если TLS должен завершаться непосредственно в aiohttp, передайте серверный
+`SSLContext` и сертификат с закрытым ключом:
+
+```python
+import ssl
+
+server_ssl_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+server_ssl_context.load_cert_chain(
+    "/etc/ssl/webhook/fullchain.pem",
+    "/etc/ssl/webhook/private.key",
+)
+
+manager = WebhookManager(
+    dispatcher=dp,
+    bot=bot,
+    host="0.0.0.0",
+    port=443,
+    ssl_context=server_ssl_context,
+)
+asyncio.run(manager.start("https://example.com/webhook"))
+```
+
+Для защиты от поддельных запросов рекомендуется включать `secret` в подписке
+webhook. `polling`/Long Polling используйте для разработки и тестирования, а в
+production — Webhook.
 
 Для защиты от поддельных запросов используйте `IPWhitelistMiddleware`:
 
