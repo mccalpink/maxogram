@@ -13,6 +13,7 @@
 
 ### Added
 
+- Терпимый разбор неизвестного: новые типы `UnknownAttachment`, `UnknownButton`, `UnknownMarkup` — неизвестное вложение, кнопка или разметка больше не теряют всё сообщение.
 - **Новый домен и сертификат Минцифры** — `MaxAPIServer.base_url` по умолчанию `https://platform-api2.max.ru` (с 19.07.2026 запросы идут туда). `AiohttpSession` по умолчанию доверяет системному хранилищу, `certifi` и вшитому корню «Russian Trusted Root CA» (Минцифры); доверие действует только внутри сессии maxogram, глобальный `ssl` не меняется, но корень Минцифры доверен для **всех** HTTPS-запросов этой сессии (API, загрузка файлов, скачивание по URL, в т. ч. `URLInputFile`), а не только для Max; кому нужно строже — свой `ssl_context`. Свой контекст: `AiohttpSession(ssl_context=...)` заменяет доверие целиком; другой хост — `AiohttpSession(api=MaxAPIServer(base_url=...))`
 - **Комментарии к постам каналов** — методы `GetComments`, `SendComment`, `EditComment`, `DeleteComment`, `GetComment`; типы `CommentMessage`, `CommentMessageBody`, `CommentMessageList`, `CommentLinkedMessage`, `NewCommentBody`, `SendCommentResult`; `Recipient.post_id`
 - **Команды бота** — метод `EditMyCommands` (`PATCH /me/commands`), типы `BotCommandsInfo`, `BotCommandsPatch`
@@ -28,6 +29,9 @@
 
 ### Changed
 
+- `permissions` в `ChatMember`, `ChatAdmin` и `BotAdminPermissionsChangedUpdate` — `list[ChatAdminPermission | str]`: новое право админа остаётся строкой и не роняет `get_members`/`get_admins`.
+- `BotRemovedUpdate.user` необязателен, как у `bot_added`.
+- Нижняя граница `pydantic` поднята до 2.6 (на 2.4–2.5 `SendMessage` не собирался).
 - Исправлены пути, которые по документации Max уже не работали: `AddAdmins` / `Bot.add_admins` принимает `admins` (список `ChatAdmin` с правами) — API никогда не принимал `user_ids`, поэтому их передача теперь даёт `ValueError`; подписка на вебхук — только `https://` и порт 443 (иначе `ValueError`); типы файлов при загрузке: расширения `.webp`, `.svg`, `.avi`, `.flv`, `.wmv` загружаются как `file` (закрытый список форматов в доках Max), `.heic` — как `image`; `token` для video/audio берётся из ответа `POST /uploads`, а не сервера загрузки
 - `User`: обязательны `first_name`, `is_bot`; `last_name` и `last_activity_time` необязательные. `User.name` сохранён для совместимости: если API его не прислал, собирается из `first_name`/`last_name`
 - `Subscribe.update_types` необязателен; `AddMembers` возвращает `ModifyMembersResult` (с `failed_user_ids`, `failed_user_details`)
@@ -39,6 +43,8 @@
 
 ### Fixed
 
+- Ошибка сервера загрузки (не 2xx) даёт `MaxAPIError`, а не «успех» с токеном из `POST /uploads`.
+- Возобновляемая загрузка видео и аудио (`ResumableInputFile`): XML-ответ сервера не роняет загрузку, токен берётся из `UploadEndpoint.token`; без токена — ошибка, а не пустая строка.
 - Разбор реальных ответов API: `User` без `name`, 11 прав администратора, видео с превью `{url}`, кнопки `message`/`open_app`/`clipboard`, разметка `quote`, 9 новых событий, `bot_added` без `user`
 - Устойчивость long polling: неизвестный `update_type` пропускается (WARNING), битое событие — тоже (ERROR с типом), `marker` сохраняется и пачка не зацикливается
 - Ответ с ошибкой не в JSON (HTML от прокси, 502/503) — исключение по HTTP-статусу, а не `ClientDecodeError`
