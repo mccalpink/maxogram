@@ -6,9 +6,12 @@ import asyncio
 import contextlib
 import logging
 from typing import TYPE_CHECKING
+from urllib.parse import urlsplit
 
 from aiohttp import web
 
+from maxogram.exceptions import MaxAPIError
+from maxogram.methods.subscription import Subscribe
 from maxogram.webhook.handler import WebhookHandler
 
 if TYPE_CHECKING:
@@ -22,6 +25,27 @@ __all__ = ["WebhookManager"]
 # Max отписывает webhook через 8 часов без 200 OK.
 # Переподписываемся каждые 7.5 часов для запаса.
 _DEFAULT_RESUBSCRIBE_INTERVAL: float = 7.5 * 3600  # 27000 секунд
+
+# Max принимает webhook только по HTTPS на порту 443.
+_WEBHOOK_PORT = 443
+
+
+def _validate_webhook_url(webhook_url: str) -> None:
+    """Проверить, что URL вебхука — ``https://`` и порт (если указан) равен 443.
+
+    Raises:
+        ValueError: схема не https или указан порт, отличный от 443.
+    """
+    parts = urlsplit(webhook_url)
+    if parts.scheme != "https":
+        raise ValueError(
+            f"URL вебхука должен начинаться с https:// (Max принимает только HTTPS): {webhook_url}"
+        )
+    if parts.port is not None and parts.port != _WEBHOOK_PORT:
+        raise ValueError(
+            f"Max принимает webhook только на порту {_WEBHOOK_PORT}, "
+            f"указан {parts.port}: {webhook_url}"
+        )
 
 
 class WebhookManager:
@@ -43,6 +67,7 @@ class WebhookManager:
         port: int = 8080,
         path: str = "/webhook",
         allowed_updates: list[str] | None = None,
+        secret: str | None = None,
         resubscribe_interval: float = _DEFAULT_RESUBSCRIBE_INTERVAL,
         close_bot_session: bool = True,
         handle_signals: bool = True,
@@ -53,28 +78,39 @@ class WebhookManager:
         self._port = port
         self._path = path
         self._allowed_updates = allowed_updates
+        self._secret = secret
         self._resubscribe_interval = resubscribe_interval
         self._close_bot_session = close_bot_session
         self._handle_signals = handle_signals
 
-        self._handler = WebhookHandler(dispatcher=dispatcher, bot=bot)
+        self._handler = WebhookHandler(dispatcher=dispatcher, bot=bot, secret=secret)
         self._runner: web.AppRunner | None = None
         self._resubscribe_task: asyncio.Task[None] | None = None
         self._webhook_url: str | None = None
         self._stop_event = asyncio.Event()
 
     async def _subscribe(self, webhook_url: str) -> None:
-        """Подписаться на webhook через Bot API."""
+        """Подписаться на webhook через Bot API.
+
+        Raises:
+            MaxAPIError: Max вернул ``success=false`` (с ``code`` и ``message``).
+        """
         update_types = self._allowed_updates
         if update_types is None:
             update_types = self._dispatcher.resolve_used_update_types(
                 skip_events={"update", "error"}
             )
 
-        await self._bot.subscribe(
-            url=webhook_url,
-            update_types=update_types,
+        result = await self._bot(
+            Subscribe(url=webhook_url, update_types=update_types, secret=self._secret)
         )
+        if not result.success:
+            raise MaxAPIError(
+                status_code=200,
+                error="subscribe_failed",
+                error_message=result.message or "подписка на webhook отклонена",
+                code=result.code,
+            )
         logger.info("Webhook подписка: url=%s, types=%s", webhook_url, update_types)
 
     async def _unsubscribe(self, webhook_url: str) -> None:
@@ -102,6 +138,7 @@ class WebhookManager:
                     await self._subscribe(webhook_url)
                     logger.info("Webhook переподписка выполнена")
                 except Exception:
+                    # success=false и сетевые ошибки не должны останавливать цикл
                     logger.exception("Ошибка переподписки webhook")
         except asyncio.CancelledError:
             pass
@@ -121,6 +158,7 @@ class WebhookManager:
         4. Запустить resubscribe loop
         5. Вызвать dispatcher.emit_startup()
         """
+        _validate_webhook_url(webhook_url)
         self._webhook_url = webhook_url
 
         # Создаём aiohttp app
@@ -190,7 +228,11 @@ class WebhookManager:
         Args:
             webhook_url: Публичный URL, на который Max будет отправлять updates.
                          Должен быть HTTPS с CA-signed сертификатом, порт 443.
+
+        Raises:
+            ValueError: URL не https или порт отличен от 443.
         """
+        _validate_webhook_url(webhook_url)
         if self._handle_signals:
             try:
                 loop = asyncio.get_running_loop()

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
@@ -316,3 +317,134 @@ class TestWebhookHandlerPost:
 
         data = await resp.json()
         assert data == {"ok": True}
+
+
+_SECRET = "s3cret-Value_1"
+
+
+@pytest.fixture
+async def secret_client(dispatcher: MagicMock, bot: AsyncMock) -> Any:
+    """Тестовый клиент с handler, у которого задан secret."""
+    from maxogram.webhook.handler import WebhookHandler
+
+    application = web.Application()
+    WebhookHandler(dispatcher=dispatcher, bot=bot, secret=_SECRET).register(
+        application, path="/webhook"
+    )
+    test_client = TestClient(TestServer(application))
+    await test_client.start_server()
+    yield test_client
+    await test_client.close()
+
+
+class TestWebhookHandlerSecret:
+    """Проверка заголовка X-Max-Bot-Api-Secret."""
+
+    @pytest.mark.asyncio
+    async def test_correct_secret_processed(
+        self, secret_client: Any, dispatcher: MagicMock
+    ) -> None:
+        """Given secret; When верный заголовок; Then 200 и апдейт обработан."""
+        resp = await secret_client.post(
+            "/webhook",
+            json=_message_created_payload(),
+            headers={"X-Max-Bot-Api-Secret": _SECRET},
+        )
+
+        assert resp.status == 200
+        dispatcher.feed_update.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_wrong_secret_returns_401(
+        self,
+        secret_client: Any,
+        dispatcher: MagicMock,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """Неверный секрет -> 401, warning в логе, хендлер не вызван."""
+        with caplog.at_level(logging.WARNING):
+            resp = await secret_client.post(
+                "/webhook",
+                json=_message_created_payload(),
+                headers={"X-Max-Bot-Api-Secret": "wrong"},
+            )
+
+        assert resp.status == 401
+        dispatcher.feed_update.assert_not_awaited()
+        assert any(r.levelname == "WARNING" for r in caplog.records)
+
+    @pytest.mark.asyncio
+    async def test_missing_secret_returns_401(
+        self, secret_client: Any, dispatcher: MagicMock
+    ) -> None:
+        """Нет заголовка при заданном секрете -> 401, хендлер не вызван."""
+        resp = await secret_client.post("/webhook", json=_message_created_payload())
+
+        assert resp.status == 401
+        dispatcher.feed_update.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_no_secret_configured_skips_check(
+        self, client: Any, dispatcher: MagicMock
+    ) -> None:
+        """Секрет не задан -> заголовок не проверяется (даже если прислан)."""
+        resp = await client.post(
+            "/webhook",
+            json=_message_created_payload(),
+            headers={"X-Max-Bot-Api-Secret": "anything"},
+        )
+
+        assert resp.status == 200
+        dispatcher.feed_update.assert_awaited_once()
+
+
+class TestWebhookHandlerUpdateTypes:
+    """Известные типы берутся из UpdateType; битые апдейты не вызывают ретраев."""
+
+    def test_known_types_from_update_type_enum(self) -> None:
+        from maxogram.enums import UpdateType
+        from maxogram.webhook.handler import _KNOWN_UPDATE_TYPES
+
+        assert {t.value for t in UpdateType} == _KNOWN_UPDATE_TYPES
+        assert "dialog_muted" in _KNOWN_UPDATE_TYPES
+
+    @pytest.mark.asyncio
+    async def test_new_type_dialog_muted_accepted(
+        self, client: Any, dispatcher: MagicMock
+    ) -> None:
+        """Апдейт нового типа dialog_muted принимается и доходит до dispatcher."""
+        payload = {
+            "update_type": "dialog_muted",
+            "timestamp": 1711000000000,
+            "chat_id": 222,
+            "user": {
+                "user_id": 111,
+                "name": "Иван",
+                "is_bot": False,
+                "last_activity_time": 0,
+            },
+            "muted_until": 1711999999000,
+            "user_locale": "ru",
+        }
+
+        resp = await client.post("/webhook", json=payload)
+
+        assert resp.status == 200
+        dispatcher.feed_update.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_broken_known_update_returns_200_and_logs_error(
+        self,
+        client: Any,
+        dispatcher: MagicMock,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """Известный тип с битым телом -> 200 (без ретраев Max) и error в логе."""
+        payload = {"update_type": "message_created", "timestamp": "не число", "message": 1}
+
+        with caplog.at_level(logging.ERROR):
+            resp = await client.post("/webhook", json=payload)
+
+        assert resp.status == 200
+        dispatcher.feed_update.assert_not_awaited()
+        assert any(r.levelname == "ERROR" for r in caplog.records)
