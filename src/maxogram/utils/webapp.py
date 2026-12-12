@@ -29,6 +29,7 @@ from urllib.parse import parse_qs
 from pydantic import BaseModel
 
 __all__ = [
+    "WebAppChat",
     "WebAppInitData",
     "WebAppUser",
     "parse_init_data",
@@ -45,6 +46,14 @@ class WebAppUser(BaseModel):
     username: str | None = None
     language_code: str | None = None
     is_premium: bool | None = None
+    photo_url: str | None = None
+
+
+class WebAppChat(BaseModel):
+    """Чат, из которого запущено мини-приложение (поле ``chat`` initData)."""
+
+    id: int
+    type: str
 
 
 class WebAppInitData(BaseModel):
@@ -56,6 +65,8 @@ class WebAppInitData(BaseModel):
     auth_date: int
     hash: str
     user: WebAppUser | None = None
+    chat: WebAppChat | None = None
+    ip: str | None = None
     chat_instance: str | None = None
     start_param: str | None = None
     chat_type: str | None = None
@@ -90,6 +101,9 @@ def validate_init_data(
         return False
 
     parsed = parse_qs(init_data, keep_blank_values=True)
+    # Документация Max: каждый параметр (в т. ч. hash) должен встречаться ровно один раз
+    if any(len(values) != 1 for values in parsed.values()):
+        return False
     hash_list = parsed.pop("hash", None)
     if not hash_list:
         return False
@@ -165,8 +179,12 @@ def parse_init_data(
         user_json = parsed["user"][0]
         fields["user"] = json.loads(user_json)
 
+    # chat (JSON)
+    if "chat" in parsed:
+        fields["chat"] = json.loads(parsed["chat"][0])
+
     # Строковые поля
-    for key in ("chat_instance", "start_param", "chat_type", "query_id"):
+    for key in ("chat_instance", "start_param", "chat_type", "query_id", "ip"):
         if key in parsed:
             fields[key] = parsed[key][0]
 
