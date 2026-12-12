@@ -12,6 +12,7 @@ from maxogram.types.keyboard import (
     InlineKeyboardAttachmentRequest,
 )
 from maxogram.types.misc import PhotoAttachmentRequestPayload
+from maxogram.types.upload import UploadedInfo as UploadedInfo  # реэкспорт
 from maxogram.types.user import User
 
 # ---------------------------------------------------------------------------
@@ -201,12 +202,6 @@ Attachment = Annotated[
 # ---------------------------------------------------------------------------
 # Payload-модели для запросов (отправка в API)
 # ---------------------------------------------------------------------------
-
-
-class UploadedInfo(MaxObject):
-    """Токен загруженного файла."""
-
-    token: str
 
 
 class ContactAttachmentRequestPayload(MaxObject):

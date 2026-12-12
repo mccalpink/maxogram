@@ -8,8 +8,10 @@ from maxogram.types.attachment import (
     Attachment,
     AttachmentRequest,
     AudioAttachment,
+    AudioAttachmentRequest,
     ContactAttachment,
     FileAttachment,
+    FileAttachmentRequest,
     InlineKeyboardAttachment,
     LocationAttachment,
     LocationAttachmentRequest,
@@ -20,10 +22,13 @@ from maxogram.types.attachment import (
     StickerAttachmentRequest,
     VideoAttachment,
     VideoAttachmentDetails,
+    VideoAttachmentRequest,
     VideoThumbnail,
     VideoUrls,
 )
 from maxogram.types.message import Message
+from maxogram.types.upload import UploadedFileInfo
+from maxogram.types.upload import UploadedInfo as CanonicalUploadedInfo
 
 attachment_adapter = TypeAdapter(Attachment)
 request_adapter = TypeAdapter(AttachmentRequest)
@@ -305,3 +310,29 @@ class TestNewAttachmentFields:
         assert obj.payload.tam_info.user_id == 7
         assert obj.payload.max_info is None
         assert obj.payload.hash is None
+
+
+class TestUploadedInfoUnified:
+    """Единый класс UploadedInfo для payload Video/Audio/FileAttachmentRequest."""
+
+    def test_single_class(self) -> None:
+        """Given: три пути импорта. Then: это один и тот же класс."""
+        from maxogram.types.attachment import UploadedInfo
+
+        assert UploadedInfo is CanonicalUploadedInfo
+        assert CanonicalUploadedInfo is UploadedFileInfo
+
+    def test_request_dump_video_audio_file(self) -> None:
+        """Given: UploadedInfo(token). When: dump. Then: {"type", "payload": {"token"}}."""
+        info = CanonicalUploadedInfo(token="t")
+        cases = [
+            (VideoAttachmentRequest, "video"),
+            (AudioAttachmentRequest, "audio"),
+            (FileAttachmentRequest, "file"),
+        ]
+        for cls, type_ in cases:
+            att = cls(payload=info)
+            assert att.model_dump(exclude_none=True) == {
+                "type": type_,
+                "payload": {"token": "t"},
+            }
