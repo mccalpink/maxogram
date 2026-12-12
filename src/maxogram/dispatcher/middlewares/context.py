@@ -49,7 +49,12 @@ class MaxContextMiddleware(BaseMiddleware):
         """
         update_type = getattr(event, "update_type", None)
 
-        if update_type in ("message_created", "message_edited"):
+        if update_type in (
+            "message_created",
+            "message_edited",
+            "comment_created",
+            "comment_edited",
+        ):
             message = getattr(event, "message", None)
             user = getattr(message, "sender", None) if message else None
             recipient = getattr(message, "recipient", None) if message else None
@@ -64,7 +69,8 @@ class MaxContextMiddleware(BaseMiddleware):
             chat_id = getattr(recipient, "chat_id", None) if recipient else None
             return user, chat_id
 
-        if update_type == "message_removed":
+        # В этих событиях есть только chat_id; user_id (int) — не объект User.
+        if update_type in ("message_removed", "comment_removed", "bot_admin_permissions_changed"):
             return None, getattr(event, "chat_id", None)
 
         if update_type == "message_chat_created":
@@ -79,7 +85,8 @@ class MaxContextMiddleware(BaseMiddleware):
             return None, None
 
         # bot_started, bot_added, bot_removed, user_added, user_removed,
-        # chat_title_changed — все имеют user и chat_id на верхнем уровне.
+        # chat_title_changed, bot_stopped, dialog_cleared/removed/muted/unmuted —
+        # все имеют user и chat_id на верхнем уровне.
         user = getattr(event, "user", None)
         chat_id = getattr(event, "chat_id", None)
         return user, chat_id

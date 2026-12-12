@@ -12,9 +12,18 @@ from maxogram.types.callback import Callback
 from maxogram.types.message import Message, MessageBody, Recipient
 from maxogram.types.update import (
     BotAddedUpdate,
+    BotAdminPermissionsChangedUpdate,
     BotRemovedUpdate,
     BotStartedUpdate,
+    BotStoppedUpdate,
     ChatTitleChangedUpdate,
+    CommentCreatedUpdate,
+    CommentEditedUpdate,
+    CommentRemovedUpdate,
+    DialogClearedUpdate,
+    DialogMutedUpdate,
+    DialogRemovedUpdate,
+    DialogUnmutedUpdate,
     MessageCallbackUpdate,
     MessageChatCreatedUpdate,
     MessageConstructedUpdate,
@@ -361,3 +370,86 @@ class TestMiddlewarePassesThrough:
 
         assert result["existing_key"] == "value"
         assert result["event_from_user"] is user
+
+
+class TestCommentMessageEvents:
+    """comment_created / comment_edited: user=message.sender, chat_id=recipient.chat_id.
+
+    Given: событие с сообщением-комментарием; When: middleware; Then: sender и chat_id.
+    """
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("cls", [CommentCreatedUpdate, CommentEditedUpdate])
+    async def test_extracts_user_and_chat(self, cls: Any) -> None:
+        user = _make_user(user_id=50)
+        update = cls(timestamp=0, message=_make_message(sender=user, chat_id=500))
+
+        result = await MaxContextMiddleware()(_capture_handler, update, {})
+
+        assert result["event_from_user"] is user
+        assert result["event_chat"] == EventChat(chat_id=500)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("cls", [CommentCreatedUpdate, CommentEditedUpdate])
+    async def test_no_sender(self, cls: Any) -> None:
+        """Нет sender — user None, чат определён."""
+        update = cls(timestamp=0, message=_make_message(sender=None, chat_id=501))
+
+        result = await MaxContextMiddleware()(_capture_handler, update, {})
+
+        assert result["event_from_user"] is None
+        assert result["event_chat"] == EventChat(chat_id=501)
+
+
+class TestChatIdOnlyEvents:
+    """comment_removed / bot_admin_permissions_changed: user=None (только user_id), chat_id."""
+
+    @pytest.mark.asyncio
+    async def test_comment_removed(self) -> None:
+        update = CommentRemovedUpdate(
+            timestamp=0, message_id="m1", chat_id=600, post_id="p1", user_id=7
+        )
+
+        result = await MaxContextMiddleware()(_capture_handler, update, {})
+
+        assert result["event_from_user"] is None
+        assert result["event_chat"] == EventChat(chat_id=600)
+
+    @pytest.mark.asyncio
+    async def test_bot_admin_permissions_changed(self) -> None:
+        update = BotAdminPermissionsChangedUpdate(
+            timestamp=0, chat_id=601, user_id=7, bot_id=8, is_channel=True, is_admin=True
+        )
+
+        result = await MaxContextMiddleware()(_capture_handler, update, {})
+
+        assert result["event_from_user"] is None
+        assert result["event_chat"] == EventChat(chat_id=601)
+
+
+class TestUserAndChatEvents:
+    """bot_stopped, dialog_*: user и chat_id на верхнем уровне."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "cls",
+        [BotStoppedUpdate, DialogClearedUpdate, DialogRemovedUpdate, DialogUnmutedUpdate],
+    )
+    async def test_extracts_user_and_chat(self, cls: Any) -> None:
+        user = _make_user(user_id=70)
+        update = cls(timestamp=0, chat_id=700, user=user)
+
+        result = await MaxContextMiddleware()(_capture_handler, update, {})
+
+        assert result["event_from_user"] is user
+        assert result["event_chat"] == EventChat(chat_id=700)
+
+    @pytest.mark.asyncio
+    async def test_dialog_muted(self) -> None:
+        user = _make_user(user_id=71)
+        update = DialogMutedUpdate(timestamp=0, chat_id=701, user=user, muted_until=123)
+
+        result = await MaxContextMiddleware()(_capture_handler, update, {})
+
+        assert result["event_from_user"] is user
+        assert result["event_chat"] == EventChat(chat_id=701)
