@@ -55,5 +55,5 @@ generated/
 
 ## Ссылки
 
-- Schema URL по умолчанию: `https://raw.githubusercontent.com/tamtam-chat/tamtam-bot-api-schema/master/schema.yaml`
+- Schema URL по умолчанию: `https://raw.githubusercontent.com/max-messenger/api-schema/main/schema.yaml`
 - Связанные модули: `types/` (модели API), `methods/` (методы API)

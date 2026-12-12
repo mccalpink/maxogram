@@ -14,7 +14,7 @@ class MaxAPIServer:
     - Нет is_local (Max не поддерживает Local Bot API)
     """
 
-    base_url: str = "https://platform-api.max.ru"
+    base_url: str = "https://platform-api2.max.ru"
 
     def api_url(self, path: str) -> str:
         """Полный URL для API endpoint."""

@@ -12,9 +12,7 @@ import sys
 from pathlib import Path
 from urllib.request import urlopen
 
-DEFAULT_SCHEMA_URL = (
-    "https://raw.githubusercontent.com/tamtam-chat/tamtam-bot-api-schema/master/schema.yaml"
-)
+DEFAULT_SCHEMA_URL = "https://raw.githubusercontent.com/max-messenger/api-schema/main/schema.yaml"
 
 
 def _download_schema(url: str) -> str:

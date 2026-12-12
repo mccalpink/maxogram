@@ -353,7 +353,7 @@ class TestUploadFlow:
 
     async def test_buffered_upload_calls_sequence(self) -> None:
         """BufferedInputFile.upload вызывает: get_upload_url → POST upload_url."""
-        bot = _make_bot(upload_url="https://platform-api.max.ru/upload/xyz")
+        bot = _make_bot(upload_url="https://platform-api2.max.ru/upload/xyz")
         f = BufferedInputFile(b"photo data", filename="photo.jpg", upload_type=UploadType.IMAGE)
 
         token = await f.upload(bot)

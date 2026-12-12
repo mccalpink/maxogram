@@ -83,7 +83,7 @@ class TestBaseSessionInit:
         """API по умолчанию, timeout 60, стандартные json_loads/dumps."""
         session = ConcreteSession()
         assert isinstance(session.api, MaxAPIServer)
-        assert session.api.base_url == "https://platform-api.max.ru"
+        assert session.api.base_url == "https://platform-api2.max.ru"
         assert session.timeout == 60.0
         assert session._json_loads is json.loads
         assert session._json_dumps is json.dumps

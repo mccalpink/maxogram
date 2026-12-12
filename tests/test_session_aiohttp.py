@@ -59,7 +59,7 @@ class TestGetRequest:
 
         async with aresponses.ResponsesMockServer() as rsps:
             rsps.add(
-                "platform-api.max.ru",
+                "platform-api2.max.ru",
                 "/me",
                 "GET",
                 aresponses.Response(
@@ -114,7 +114,7 @@ class TestPostRequest:
                     content_type="application/json",
                 )
 
-            rsps.add("platform-api.max.ru", "/messages", "POST", handler)
+            rsps.add("platform-api2.max.ru", "/messages", "POST", handler)
 
             result = await session.make_request(
                 mock_bot,
@@ -148,7 +148,7 @@ class TestPathParams:
 
         async with aresponses.ResponsesMockServer() as rsps:
             rsps.add(
-                "platform-api.max.ru",
+                "platform-api2.max.ru",
                 "/chats/123",
                 "GET",
                 aresponses.Response(
@@ -192,7 +192,7 @@ class TestQueryAlias:
                     content_type="application/json",
                 )
 
-            rsps.add("platform-api.max.ru", "/messages", "GET", handler)
+            rsps.add("platform-api2.max.ru", "/messages", "GET", handler)
 
             await session.make_request(
                 mock_bot,
@@ -221,7 +221,7 @@ class TestQueryAlias:
                     content_type="application/json",
                 )
 
-            rsps.add("platform-api.max.ru", "/uploads", "POST", handler)
+            rsps.add("platform-api2.max.ru", "/uploads", "POST", handler)
 
             result = await session.make_request(
                 mock_bot,
@@ -248,7 +248,7 @@ class TestHttpMethods:
 
         async with aresponses.ResponsesMockServer() as rsps:
             rsps.add(
-                "platform-api.max.ru",
+                "platform-api2.max.ru",
                 "/messages",
                 "DELETE",
                 aresponses.Response(
@@ -275,7 +275,7 @@ class TestHttpMethods:
 
         async with aresponses.ResponsesMockServer() as rsps:
             rsps.add(
-                "platform-api.max.ru",
+                "platform-api2.max.ru",
                 "/messages",
                 "PUT",
                 aresponses.Response(
@@ -307,7 +307,7 @@ class TestHttpMethods:
 
         async with aresponses.ResponsesMockServer() as rsps:
             rsps.add(
-                "platform-api.max.ru",
+                "platform-api2.max.ru",
                 "/me",
                 "PATCH",
                 aresponses.Response(
@@ -341,7 +341,7 @@ class TestErrorHandling:
 
         async with aresponses.ResponsesMockServer() as rsps:
             rsps.add(
-                "platform-api.max.ru",
+                "platform-api2.max.ru",
                 "/me",
                 "GET",
                 aresponses.Response(
@@ -366,7 +366,7 @@ class TestErrorHandling:
 
         async with aresponses.ResponsesMockServer() as rsps:
             rsps.add(
-                "platform-api.max.ru",
+                "platform-api2.max.ru",
                 "/chats/999",
                 "GET",
                 aresponses.Response(
@@ -404,7 +404,7 @@ class TestRetry429:
         async with aresponses.ResponsesMockServer() as rsps:
             # Первый запрос — 429
             rsps.add(
-                "platform-api.max.ru",
+                "platform-api2.max.ru",
                 "/messages",
                 "DELETE",
                 aresponses.Response(
@@ -415,7 +415,7 @@ class TestRetry429:
             )
             # Второй запрос — 200
             rsps.add(
-                "platform-api.max.ru",
+                "platform-api2.max.ru",
                 "/messages",
                 "DELETE",
                 aresponses.Response(
@@ -447,7 +447,7 @@ class TestRetry429:
         async with aresponses.ResponsesMockServer() as rsps:
             # Первый запрос — 429
             rsps.add(
-                "platform-api.max.ru",
+                "platform-api2.max.ru",
                 "/messages",
                 "DELETE",
                 aresponses.Response(
@@ -458,7 +458,7 @@ class TestRetry429:
             )
             # Второй запрос — тоже 429
             rsps.add(
-                "platform-api.max.ru",
+                "platform-api2.max.ru",
                 "/messages",
                 "DELETE",
                 aresponses.Response(
@@ -528,7 +528,7 @@ class TestEmptyBody:
                     content_type="application/json",
                 )
 
-            rsps.add("platform-api.max.ru", "/me", "GET", handler)
+            rsps.add("platform-api2.max.ru", "/me", "GET", handler)
 
             await session.make_request(mock_bot, GetMyInfo())
 
@@ -561,7 +561,7 @@ class TestListQueryParams:
                 )
 
             rsps.add(
-                "platform-api.max.ru",
+                "platform-api2.max.ru",
                 "/chats/100/members",
                 "GET",
                 handler,
@@ -596,7 +596,7 @@ class TestNetworkErrors:
                 await asyncio.sleep(10)
                 return aresponses.Response(body="{}", content_type="application/json")
 
-            rsps.add("platform-api.max.ru", "/me", "GET", slow_handler)
+            rsps.add("platform-api2.max.ru", "/me", "GET", slow_handler)
 
             with pytest.raises(MaxNetworkError) as exc_info:
                 await session.make_request(mock_bot, GetMyInfo(), timeout=0.01)
@@ -620,7 +620,7 @@ class TestNetworkErrors:
                 await asyncio.sleep(10)
                 return aresponses.Response(body="{}", content_type="application/json")
 
-            rsps.add("platform-api.max.ru", "/me", "GET", slow)
+            rsps.add("platform-api2.max.ru", "/me", "GET", slow)
 
             with pytest.raises(MaxNetworkError) as exc_info:
                 await session.make_request(mock_bot, GetMyInfo(), timeout=0.01)
