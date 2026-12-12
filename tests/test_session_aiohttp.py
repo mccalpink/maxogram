@@ -724,7 +724,10 @@ class TestSslContext:
     def test_root_ca_fingerprint(self) -> None:
         """Given PEM-константа, When считаем SHA-256 от DER, Then совпадает с отпечатком."""
         der = ssl.PEM_cert_to_DER_cert(RUSSIAN_TRUSTED_ROOT_CA_PEM)
-        assert hashlib.sha256(der).hexdigest() == RUSSIAN_TRUSTED_ROOT_CA_SHA256
+        # Эталон — литерал, независимый от _certs.py: подмена PEM вместе с константой не пройдёт.
+        expected = "d26d2d0231b7c39f92cc738512ba54103519e4405d68b5bd703e9788ca8ecf31"
+        assert hashlib.sha256(der).hexdigest() == expected
+        assert RUSSIAN_TRUSTED_ROOT_CA_SHA256.lower() == expected
 
     def test_default_context_trusts_russian_root(self) -> None:
         """Given контекст по умолчанию, Then в нём есть корень Минцифры и строгая проверка."""
