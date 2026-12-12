@@ -19,7 +19,11 @@ from maxogram.types.attachment import (
     StickerAttachment,
     StickerAttachmentRequest,
     VideoAttachment,
+    VideoAttachmentDetails,
+    VideoThumbnail,
+    VideoUrls,
 )
+from maxogram.types.message import Message
 
 attachment_adapter = TypeAdapter(Attachment)
 request_adapter = TypeAdapter(AttachmentRequest)
@@ -145,3 +149,159 @@ class TestAttachmentRoundTrip:
         obj2 = attachment_adapter.validate_python(dumped)
         assert isinstance(obj2, PhotoAttachment)
         assert obj2.payload.token == "t"
+
+
+USER_FIXTURE = {
+    "user_id": 7,
+    "name": "Ivan Petrov",
+    "first_name": "Ivan",
+    "last_name": "Petrov",
+    "username": "ivan",
+    "is_bot": False,
+    "last_activity_time": 1700000000000,
+}
+
+
+class TestVideoThumbnail:
+    """Превью видео (T11)."""
+
+    def test_message_with_video_thumbnail(self) -> None:
+        """Given сообщение с видео и превью {url} When разбор Then без ошибок."""
+        data = {
+            "sender": USER_FIXTURE,
+            "recipient": {"chat_id": 1, "chat_type": "chat"},
+            "timestamp": 1700000000000,
+            "body": {
+                "mid": "m1",
+                "seq": 1,
+                "attachments": [
+                    {
+                        "type": "video",
+                        "payload": {"url": "u", "token": "t"},
+                        "thumbnail": {"url": "th"},
+                    }
+                ],
+            },
+        }
+        msg = Message.model_validate(data)
+        assert msg.body.attachments is not None
+        att = msg.body.attachments[0]
+        assert isinstance(att, VideoAttachment)
+        assert isinstance(att.thumbnail, VideoThumbnail)
+        assert att.thumbnail.url == "th"
+
+    def test_video_without_thumbnail(self) -> None:
+        obj = attachment_adapter.validate_python(
+            {"type": "video", "payload": {"url": "u", "token": "t"}}
+        )
+        assert isinstance(obj, VideoAttachment)
+        assert obj.thumbnail is None
+
+    def test_video_thumbnail_null(self) -> None:
+        obj = attachment_adapter.validate_python(
+            {"type": "video", "payload": {"url": "u", "token": "t"}, "thumbnail": None}
+        )
+        assert isinstance(obj, VideoAttachment)
+        assert obj.thumbnail is None
+
+
+class TestVideoAttachmentDetails:
+    """VideoAttachmentDetails и VideoUrls по схеме (T11)."""
+
+    def test_full(self) -> None:
+        details = VideoAttachmentDetails.model_validate(
+            {
+                "token": "tok",
+                "urls": {
+                    "mp4_1080": "a",
+                    "mp4_720": "b",
+                    "mp4_480": "c",
+                    "mp4_360": "d",
+                    "mp4_240": "e",
+                    "mp4_144": "f",
+                    "hls": "g",
+                },
+                "thumbnail": {"url": "https://x.com/t.jpg", "token": "tt"},
+                "width": 1280,
+                "height": 720,
+                "duration": 10,
+            }
+        )
+        assert details.token == "tok"
+        assert isinstance(details.urls, VideoUrls)
+        assert details.urls.mp4_1080 == "a"
+        assert details.urls.hls == "g"
+        assert details.thumbnail is not None
+        assert details.thumbnail.token == "tt"
+        assert (details.width, details.height, details.duration) == (1280, 720, 10)
+
+    def test_urls_null_and_partial(self) -> None:
+        """urls может быть null; в VideoUrls все поля необязательны."""
+        details = VideoAttachmentDetails.model_validate(
+            {"token": "t", "urls": None, "width": 1, "height": 2, "duration": 3}
+        )
+        assert details.urls is None
+        assert details.thumbnail is None
+        urls = VideoUrls.model_validate({"mp4_360": "x"})
+        assert urls.mp4_360 == "x"
+        assert urls.mp4_1080 is None
+        assert urls.hls is None
+
+
+class TestNewAttachmentFields:
+    """Новые поля аудио, стикера, контакта (T12)."""
+
+    def test_audio_transcription(self) -> None:
+        obj = attachment_adapter.validate_python(
+            {"type": "audio", "payload": {"url": "u", "token": "t"}, "transcription": "привет"}
+        )
+        assert isinstance(obj, AudioAttachment)
+        assert obj.transcription == "привет"
+
+    def test_audio_without_transcription(self) -> None:
+        obj = attachment_adapter.validate_python(
+            {"type": "audio", "payload": {"url": "u", "token": "t"}}
+        )
+        assert isinstance(obj, AudioAttachment)
+        assert obj.transcription is None
+
+    def test_sticker_url(self) -> None:
+        obj = attachment_adapter.validate_python(
+            {
+                "type": "sticker",
+                "payload": {"code": "c", "url": "https://x.com/s.webp"},
+                "width": 1,
+                "height": 1,
+            }
+        )
+        assert isinstance(obj, StickerAttachment)
+        assert obj.payload.url == "https://x.com/s.webp"
+
+    def test_sticker_without_url(self) -> None:
+        obj = attachment_adapter.validate_python(
+            {"type": "sticker", "payload": {"code": "c"}, "width": 1, "height": 1}
+        )
+        assert isinstance(obj, StickerAttachment)
+        assert obj.payload.url is None
+
+    def test_contact_max_info_and_hash(self) -> None:
+        obj = attachment_adapter.validate_python(
+            {
+                "type": "contact",
+                "payload": {"vcf_info": "v", "hash": "h", "max_info": USER_FIXTURE},
+            }
+        )
+        assert isinstance(obj, ContactAttachment)
+        assert obj.payload.hash == "h"
+        assert obj.payload.max_info is not None
+        assert obj.payload.max_info.user_id == 7
+
+    def test_contact_legacy_tam_info(self) -> None:
+        obj = attachment_adapter.validate_python(
+            {"type": "contact", "payload": {"tam_info": USER_FIXTURE}}
+        )
+        assert isinstance(obj, ContactAttachment)
+        assert obj.payload.tam_info is not None
+        assert obj.payload.tam_info.user_id == 7
+        assert obj.payload.max_info is None
+        assert obj.payload.hash is None

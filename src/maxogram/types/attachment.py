@@ -34,6 +34,35 @@ class VideoAttachmentPayload(MaxObject):
     token: str
 
 
+class VideoThumbnail(MaxObject):
+    """Превью видео."""
+
+    url: str
+
+
+class VideoUrls(MaxObject):
+    """Ссылки на скачивание и воспроизведение видео по разрешениям."""
+
+    mp4_1080: str | None = None
+    mp4_720: str | None = None
+    mp4_480: str | None = None
+    mp4_360: str | None = None
+    mp4_240: str | None = None
+    mp4_144: str | None = None
+    hls: str | None = None
+
+
+class VideoAttachmentDetails(MaxObject):
+    """Подробная информация о видео-вложении (с прямыми ссылками)."""
+
+    token: str
+    urls: VideoUrls | None = None
+    thumbnail: PhotoAttachmentPayload | None = None
+    width: int
+    height: int
+    duration: int
+
+
 class AudioAttachmentPayload(MaxObject):
     """Payload аудио-вложения."""
 
@@ -52,13 +81,17 @@ class StickerAttachmentPayload(MaxObject):
     """Payload стикера."""
 
     code: str
+    url: str | None = None
 
 
 class ContactAttachmentPayload(MaxObject):
     """Payload контакта."""
 
     vcf_info: str | None = None
+    hash: str | None = None
+    max_info: User | None = None
     tam_info: User | None = None
+    """Устарело: в API поле называется ``max_info``."""
 
 
 class ShareAttachmentPayload(MaxObject):
@@ -85,7 +118,7 @@ class VideoAttachment(MaxObject):
 
     type: Literal["video"] = "video"
     payload: VideoAttachmentPayload
-    thumbnail: PhotoAttachmentPayload | None = None
+    thumbnail: VideoThumbnail | None = None
     width: int | None = None
     height: int | None = None
     duration: int | None = None
@@ -96,6 +129,7 @@ class AudioAttachment(MaxObject):
 
     type: Literal["audio"] = "audio"
     payload: AudioAttachmentPayload
+    transcription: str | None = None
 
 
 class FileAttachment(MaxObject):

@@ -67,7 +67,7 @@ class TestAttachmentType:
     """Тесты AttachmentType."""
 
     def test_values(self) -> None:
-        assert AttachmentType.PHOTO == "photo"
+        assert AttachmentType.IMAGE == "image"
         assert AttachmentType.VIDEO == "video"
         assert AttachmentType.AUDIO == "audio"
         assert AttachmentType.FILE == "file"
@@ -76,6 +76,12 @@ class TestAttachmentType:
         assert AttachmentType.SHARE == "share"
         assert AttachmentType.LOCATION == "location"
         assert AttachmentType.INLINE_KEYBOARD == "inline_keyboard"
+
+    def test_photo_is_alias_of_image(self) -> None:
+        """PHOTO — устаревший алиас IMAGE (значение в API — "image")."""
+        assert AttachmentType.PHOTO == "image"
+        assert AttachmentType.PHOTO is AttachmentType.IMAGE
+        assert AttachmentType("image") is AttachmentType.IMAGE
 
 
 class TestUpdateType:

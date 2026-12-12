@@ -73,7 +73,10 @@ class Intent(StrEnum):
 class AttachmentType(StrEnum):
     """Тип вложения."""
 
-    PHOTO = "photo"
+    IMAGE = "image"
+    """Изображение (значение в API — ``image``)."""
+    PHOTO = "image"
+    """Устарело: алиас ``IMAGE`` (то же значение ``image``)."""
     VIDEO = "video"
     AUDIO = "audio"
     FILE = "file"
