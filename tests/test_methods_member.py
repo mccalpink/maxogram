@@ -2,15 +2,24 @@
 
 from __future__ import annotations
 
+import pytest
+
+from maxogram.enums import ChatAdminPermission
 from maxogram.methods.member import (
     AddAdmins,
     AddMembers,
     GetAdmins,
     GetMembers,
     GetMembership,
+    RemoveAdmin,
     RemoveMember,
 )
-from maxogram.types.chat import ChatMember, ChatMembersList
+from maxogram.types.chat import (
+    ChatAdmin,
+    ChatMember,
+    ChatMembersList,
+    ModifyMembersResult,
+)
 from maxogram.types.misc import SimpleQueryResult
 
 
@@ -66,7 +75,7 @@ class TestAddMembers:
     def test_metadata(self) -> None:
         assert AddMembers.__api_path__ == "/chats/{chatId}/members"
         assert AddMembers.__http_method__ == "POST"
-        assert AddMembers.__returning__ is SimpleQueryResult
+        assert AddMembers.__returning__ is ModifyMembersResult
         assert AddMembers.__path_params__ == {"chat_id": "chatId"}
         assert AddMembers.__query_params__ == set()
 
@@ -167,6 +176,36 @@ class TestGetAdmins:
         assert body == {}
 
 
+class TestAddMembersResult:
+    """Ответ POST /chats/{chatId}/members разбирается в ModifyMembersResult."""
+
+    def test_parse_partial_failure(self) -> None:
+        """Given ответ с failed_user_ids/details, When разбор, Then поля заполнены."""
+        result = AddMembers.__returning__.model_validate(
+            {
+                "success": False,
+                "message": "partial",
+                "failed_user_ids": [5, 6],
+                "failed_user_details": [
+                    {"error_code": "add.participant.privacy", "user_ids": [5]},
+                    {"error_code": "add.participant.not.found", "user_ids": [6]},
+                ],
+            }
+        )
+        assert isinstance(result, ModifyMembersResult)
+        assert result.failed_user_ids == [5, 6]
+        assert result.failed_user_details is not None
+        assert result.failed_user_details[0].error_code == "add.participant.privacy"
+        assert result.failed_user_details[1].user_ids == [6]
+
+    def test_parse_success_without_failures(self) -> None:
+        """Given ответ без failed_*, When разбор, Then поля None."""
+        result = ModifyMembersResult.model_validate({"success": True})
+        assert result.success is True
+        assert result.failed_user_ids is None
+        assert result.failed_user_details is None
+
+
 class TestAddAdmins:
     """Тесты POST /chats/{chatId}/members/admins."""
 
@@ -178,16 +217,74 @@ class TestAddAdmins:
         assert AddAdmins.__query_params__ == set()
 
     def test_create(self) -> None:
-        method = AddAdmins(chat_id=77, user_ids=[10, 20])
-        assert method.chat_id == 77
-        assert method.user_ids == [10, 20]
+        method = AddAdmins(
+            chat_id=1,
+            admins=[ChatAdmin(user_id=2, permissions=[ChatAdminPermission.PIN_MESSAGE])],
+        )
+        assert method.chat_id == 1
+        assert method.admins[0].user_id == 2
 
     def test_body_serialization(self) -> None:
-        """Body содержит user_ids, но НЕ chat_id."""
-        method = AddAdmins(chat_id=77, user_ids=[10, 20])
+        """Body = {"admins": [...]} без chat_id; alias опускается, если не задан."""
+        method = AddAdmins(
+            chat_id=1,
+            admins=[
+                ChatAdmin(user_id=2, permissions=["pin_message"]),  # type: ignore[list-item]
+                ChatAdmin(user_id=3, permissions=["add_admins"], alias="Шеф"),  # type: ignore[list-item]
+            ],
+        )
         body = method.model_dump(
             exclude=method.__query_params__ | set(method.__path_params__),
             exclude_none=True,
         )
-        assert body == {"user_ids": [10, 20]}
-        assert "chat_id" not in body
+        assert body == {
+            "admins": [
+                {"user_id": 2, "permissions": ["pin_message"]},
+                {"user_id": 3, "permissions": ["add_admins"], "alias": "Шеф"},
+            ]
+        }
+
+    def test_user_ids_rejected(self) -> None:
+        """Given user_ids вместо admins, When создание, Then ValueError с подсказкой."""
+        with pytest.raises(ValueError, match="admins: list\\[ChatAdmin\\]"):
+            AddAdmins(chat_id=1, user_ids=[2])  # type: ignore[call-arg]
+
+    def test_user_ids_with_admins_rejected(self) -> None:
+        """Лишнее user_ids не уходит в тело даже рядом с валидным admins."""
+        with pytest.raises(ValueError, match="user_ids"):
+            AddAdmins(  # type: ignore[call-arg]
+                chat_id=1,
+                admins=[ChatAdmin(user_id=2, permissions=["pin_message"])],  # type: ignore[list-item]
+                user_ids=[2],
+            )
+
+    def test_admins_required(self) -> None:
+        with pytest.raises(ValueError):
+            AddAdmins(chat_id=1)  # type: ignore[call-arg]
+
+
+class TestRemoveAdmin:
+    """Тесты DELETE /chats/{chatId}/members/admins/{userId}."""
+
+    def test_metadata(self) -> None:
+        assert RemoveAdmin.__api_path__ == "/chats/{chatId}/members/admins/{userId}"
+        assert RemoveAdmin.__http_method__ == "DELETE"
+        assert RemoveAdmin.__returning__ is SimpleQueryResult
+        assert RemoveAdmin.__path_params__ == {"chat_id": "chatId", "user_id": "userId"}
+        assert RemoveAdmin.__query_params__ == set()
+
+    def test_path_substitution(self) -> None:
+        """Оба id подставляются в путь так же, как это делает сессия."""
+        method = RemoveAdmin(chat_id=11, user_id=22)
+        path = method.__api_path__
+        for field_name, api_name in method.__path_params__.items():
+            path = path.replace(f"{{{api_name}}}", str(getattr(method, field_name)))
+        assert path == "/chats/11/members/admins/22"
+
+    def test_body_empty(self) -> None:
+        method = RemoveAdmin(chat_id=11, user_id=22)
+        body = method.model_dump(
+            exclude=method.__query_params__ | set(method.__path_params__),
+            exclude_none=True,
+        )
+        assert body == {}
