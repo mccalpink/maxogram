@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import inspect
 import json
+import warnings
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -13,9 +14,24 @@ from maxogram.client.session.aiohttp import AiohttpSession
 from maxogram.client.session.base import BaseSession
 from maxogram.enums import SenderAction, UploadType
 from maxogram.methods.base import MaxMethod
-from maxogram.methods.callback import AnswerOnCallback
-from maxogram.methods.chat import GetChat, SendAction
-from maxogram.methods.member import AddMembers
+from maxogram.methods.bot import EditMyCommands, EditMyInfo
+from maxogram.methods.callback import AnswerOnCallback, Construct
+from maxogram.methods.chat import (
+    DeleteChat,
+    EditChat,
+    GetChat,
+    GetChatByLink,
+    GetChats,
+    SendAction,
+)
+from maxogram.methods.comment import (
+    DeleteComment,
+    EditComment,
+    GetComment,
+    GetComments,
+    SendComment,
+)
+from maxogram.methods.member import AddAdmins, AddMembers, RemoveAdmin
 from maxogram.methods.message import (
     DeleteMessage,
     EditMessage,
@@ -26,8 +42,10 @@ from maxogram.methods.pin import PinMessage
 from maxogram.methods.subscription import Subscribe
 from maxogram.methods.update import GetUpdates
 from maxogram.methods.upload import GetUploadUrl
+from maxogram.methods.video import GetVideoAttachmentDetails
 from maxogram.types.base import MaxObject
-from maxogram.types.user import BotInfo
+from maxogram.types.chat import ChatAdmin
+from maxogram.types.user import BotCommand, BotInfo
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
@@ -91,6 +109,21 @@ BOT_INFO_DATA: dict[str, Any] = {
 }
 
 SIMPLE_OK: dict[str, Any] = {"success": True}
+
+CHAT_DATA: dict[str, Any] = {
+    "chat_id": 42,
+    "type": "chat",
+    "status": "active",
+    "last_event_time": 1700000000,
+    "participants_count": 2,
+    "is_public": False,
+}
+
+COMMENT_DATA: dict[str, Any] = {
+    "recipient": {"chat_id": 1, "chat_type": "chat"},
+    "timestamp": 1700000000,
+    "body": {"mid": "c1", "seq": 1, "text": "hi"},
+}
 
 SEND_MESSAGE_DATA: dict[str, Any] = {
     "message": {
@@ -397,12 +430,13 @@ class TestShortcutGetMessages:
         """get_messages передаёт from_ (alias 'from')."""
         session.set_response(GetMessages, MESSAGE_LIST_DATA)
 
-        await bot.get_messages(
-            chat_id=42,
-            from_=1000,
-            to=2000,
-            count=10,
-        )
+        with pytest.warns(DeprecationWarning):
+            await bot.get_messages(
+                chat_id=42,
+                from_=1000,
+                to=2000,
+                count=10,
+            )
 
         method = session.last_method
         assert isinstance(method, GetMessages)
@@ -431,11 +465,12 @@ class TestShortcutSubscribe:
 
     async def test_subscribe(self, bot: Bot, session: MockSession) -> None:
         """subscribe передаёт url, update_types, version."""
-        await bot.subscribe(
-            url="https://example.com/webhook",
-            update_types=["message_created"],
-            version="0.3.0",
-        )
+        with pytest.warns(DeprecationWarning):
+            await bot.subscribe(
+                url="https://example.com/webhook",
+                update_types=["message_created"],
+                version="0.3.0",
+            )
 
         method = session.last_method
         assert isinstance(method, Subscribe)
@@ -482,3 +517,266 @@ class TestShortcutSendAction:
         assert isinstance(method, SendAction)
         assert method.chat_id == 42
         assert method.action == SenderAction.TYPING_ON
+
+
+# ---------------------------------------------------------------------------
+# Новые и изменённые shortcut'ы (Max Bot API v0.0.34)
+# ---------------------------------------------------------------------------
+
+
+class TestShortcutEditMyCommands:
+    """edit_my_commands — PATCH /me/commands."""
+
+    async def test_edit_my_commands(self, bot: Bot, session: MockSession) -> None:
+        """Given список команд, When edit_my_commands, Then EditMyCommands и BotCommandsInfo."""
+        session.set_response(EditMyCommands, BOT_INFO_DATA)
+        commands = [BotCommand(name="start", description="Старт")]
+
+        await bot.edit_my_commands(commands)
+
+        method = session.last_method
+        assert isinstance(method, EditMyCommands)
+        assert method.commands == commands
+
+    async def test_empty_list_resets_commands(self, bot: Bot, session: MockSession) -> None:
+        """Пустой список передаётся как есть (сброс команд)."""
+        session.set_response(EditMyCommands, BOT_INFO_DATA)
+
+        await bot.edit_my_commands([])
+
+        method = session.last_method
+        assert isinstance(method, EditMyCommands)
+        assert method.commands == []
+
+
+class TestShortcutAdmins:
+    """add_admins (список ChatAdmin) и remove_admin."""
+
+    async def test_add_admins(self, bot: Bot, session: MockSession) -> None:
+        """add_admins передаёт chat_id и admins."""
+        admins = [ChatAdmin(user_id=7, permissions=[], alias="boss")]
+
+        await bot.add_admins(chat_id=42, admins=admins)
+
+        method = session.last_method
+        assert isinstance(method, AddAdmins)
+        assert method.chat_id == 42
+        assert method.admins == admins
+
+    async def test_remove_admin(self, bot: Bot, session: MockSession) -> None:
+        """remove_admin передаёт chat_id и user_id."""
+        await bot.remove_admin(42, 7)
+
+        method = session.last_method
+        assert isinstance(method, RemoveAdmin)
+        assert method.chat_id == 42
+        assert method.user_id == 7
+
+
+class TestShortcutComments:
+    """Shortcut'ы комментариев к постам каналов."""
+
+    async def test_get_comments(self, bot: Bot, session: MockSession) -> None:
+        """get_comments передаёт message_id и фильтры."""
+        session.set_response(GetComments, {"messages": []})
+
+        await bot.get_comments("mid.1", comment_ids=["c1"], before=10, after=5, count=3)
+
+        method = session.last_method
+        assert isinstance(method, GetComments)
+        assert method.message_id == "mid.1"
+        assert method.comment_ids == ["c1"]
+        assert (method.before, method.after, method.count) == (10, 5, 3)
+
+    async def test_get_comments_defaults(self, bot: Bot, session: MockSession) -> None:
+        """Без фильтров необязательные поля — None."""
+        session.set_response(GetComments, {"messages": []})
+
+        await bot.get_comments("mid.1")
+
+        method = session.last_method
+        assert isinstance(method, GetComments)
+        assert method.comment_ids is None
+        assert method.before is None
+        assert method.after is None
+        assert method.count is None
+
+    async def test_send_comment(self, bot: Bot, session: MockSession) -> None:
+        """send_comment передаёт message_id, text, format, disable_link_preview."""
+        from maxogram.enums import TextFormat
+
+        session.set_response(SendComment, {"message": COMMENT_DATA})
+
+        await bot.send_comment(
+            "mid.1", "привет", format=TextFormat.MARKDOWN, disable_link_preview=True
+        )
+
+        method = session.last_method
+        assert isinstance(method, SendComment)
+        assert method.message_id == "mid.1"
+        assert method.text == "привет"
+        assert method.format == TextFormat.MARKDOWN
+        assert method.disable_link_preview is True
+
+    async def test_edit_comment(self, bot: Bot, session: MockSession) -> None:
+        """edit_comment передаёт message_id, comment_id, text."""
+        await bot.edit_comment("mid.1", "c1", text="новый")
+
+        method = session.last_method
+        assert isinstance(method, EditComment)
+        assert method.message_id == "mid.1"
+        assert method.comment_id == "c1"
+        assert method.text == "новый"
+
+    async def test_delete_comment(self, bot: Bot, session: MockSession) -> None:
+        """delete_comment передаёт message_id и comment_id."""
+        await bot.delete_comment("mid.1", "c1")
+
+        method = session.last_method
+        assert isinstance(method, DeleteComment)
+        assert method.message_id == "mid.1"
+        assert method.comment_id == "c1"
+
+    async def test_get_comment(self, bot: Bot, session: MockSession) -> None:
+        """get_comment передаёт message_id и comment_id."""
+        session.set_response(GetComment, COMMENT_DATA)
+
+        await bot.get_comment("mid.1", "c1")
+
+        method = session.last_method
+        assert isinstance(method, GetComment)
+        assert method.message_id == "mid.1"
+        assert method.comment_id == "c1"
+
+
+class TestShortcutVideo:
+    """get_video_attachment_details — GET /videos/{videoToken}."""
+
+    async def test_get_video_attachment_details(self, bot: Bot, session: MockSession) -> None:
+        """Передаёт video_token."""
+        session.set_response(
+            GetVideoAttachmentDetails,
+            {
+                "token": "vt",
+                "urls": {"mp4_720": "https://v/720.mp4"},
+                "width": 1280,
+                "height": 720,
+                "duration": 5,
+            },
+        )
+
+        await bot.get_video_attachment_details("vt")
+
+        method = session.last_method
+        assert isinstance(method, GetVideoAttachmentDetails)
+        assert method.video_token == "vt"
+
+
+class TestShortcutChangedParams:
+    """Новые параметры существующих shortcut'ов."""
+
+    async def test_edit_chat_description(self, bot: Bot, session: MockSession) -> None:
+        """edit_chat передаёт description."""
+        session.set_response(EditChat, CHAT_DATA)
+        await bot.edit_chat(42, description="описание")
+
+        method = session.last_method
+        assert isinstance(method, EditChat)
+        assert method.description == "описание"
+
+    async def test_get_messages_before_after(self, bot: Bot, session: MockSession) -> None:
+        """get_messages передаёт before/after без предупреждений."""
+        session.set_response(GetMessages, MESSAGE_LIST_DATA)
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            await bot.get_messages(chat_id=42, before=2000, after=1000)
+
+        method = session.last_method
+        assert isinstance(method, GetMessages)
+        assert method.before == 2000
+        assert method.after == 1000
+        assert method.from_ is None
+        assert method.to is None
+
+    async def test_answer_on_callback_disable_link_preview(
+        self, bot: Bot, session: MockSession
+    ) -> None:
+        """answer_on_callback передаёт disable_link_preview."""
+        await bot.answer_on_callback("cb-1", notification="ok", disable_link_preview=True)
+
+        method = session.last_method
+        assert isinstance(method, AnswerOnCallback)
+        assert method.disable_link_preview is True
+
+    async def test_subscribe_without_update_types(self, bot: Bot, session: MockSession) -> None:
+        """subscribe(url) — update_types, secret и version не заданы."""
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            await bot.subscribe("https://example.com/webhook")
+
+        method = session.last_method
+        assert isinstance(method, Subscribe)
+        assert method.url == "https://example.com/webhook"
+        assert method.update_types is None
+        assert method.secret is None
+        assert method.version is None
+
+    async def test_subscribe_with_secret(self, bot: Bot, session: MockSession) -> None:
+        """subscribe(url, secret=...) передаёт secret в метод."""
+        await bot.subscribe("https://example.com/webhook", secret="s3cret")
+
+        method = session.last_method
+        assert isinstance(method, Subscribe)
+        assert method.secret == "s3cret"
+        assert method.update_types is None
+
+    async def test_subscribe_version_only_when_set(self, bot: Bot, session: MockSession) -> None:
+        """version передаётся в метод, только если задан."""
+        with pytest.warns(DeprecationWarning):
+            await bot.subscribe("https://example.com/webhook", version="0.3.0")
+
+        method = session.last_method
+        assert isinstance(method, Subscribe)
+        assert method.version == "0.3.0"
+
+
+class TestDeprecatedShortcuts:
+    """Устаревшие shortcut'ы: ровно одно DeprecationWarning, на код пользователя."""
+
+    @pytest.mark.parametrize(
+        ("call", "method_type"),
+        [
+            (lambda b: b.get_chats(count=1), GetChats),
+            (lambda b: b.get_chat_by_link("link"), GetChatByLink),
+            (lambda b: b.delete_chat(42), DeleteChat),
+            (lambda b: b.edit_my_info(name="x"), EditMyInfo),
+            (lambda b: b.construct("sid"), Construct),
+        ],
+        ids=["get_chats", "get_chat_by_link", "delete_chat", "edit_my_info", "construct"],
+    )
+    async def test_exactly_one_warning(
+        self, bot: Bot, session: MockSession, call: Any, method_type: type
+    ) -> None:
+        """When вызов устаревшего shortcut'а, Then одно предупреждение из этого файла."""
+        session.set_response(GetChats, {"chats": [], "marker": None})
+        session.set_response(GetChatByLink, CHAT_DATA)
+        session.set_response(EditMyInfo, BOT_INFO_DATA)
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            await call(bot)
+
+        deprecations = [w for w in caught if issubclass(w.category, DeprecationWarning)]
+        assert len(deprecations) == 1
+        assert deprecations[0].filename == __file__
+        assert isinstance(session.last_method, method_type)
+
+    async def test_get_chats_pytest_warns(self, bot: Bot, session: MockSession) -> None:
+        """pytest.warns видит предупреждение shortcut'а."""
+        session.set_response(GetChats, {"chats": [], "marker": None})
+
+        with pytest.warns(DeprecationWarning, match="Bot.get_chats") as record:
+            await bot.get_chats()
+
+        assert len(record) == 1
