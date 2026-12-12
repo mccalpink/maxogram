@@ -1,5 +1,7 @@
 # maxogram
 
+🇷🇺 [Русская версия](README.ru.md) · **English**
+
 [![Python](https://img.shields.io/pypi/pyversions/maxogram?v=1)](https://pypi.org/project/maxogram/)
 [![PyPI](https://img.shields.io/pypi/v/maxogram?v=1)](https://pypi.org/project/maxogram/)
 [![Downloads](https://img.shields.io/pypi/dm/maxogram?v=1)](https://pypi.org/project/maxogram/)
@@ -7,62 +9,30 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![mypy](https://img.shields.io/badge/mypy-strict-blue)](https://mypy-lang.org/)
 
-Асинхронный Python-фреймворк для [Max Bot API](https://dev.max.ru/), вдохновленный [aiogram](https://github.com/aiogram/aiogram).
-Предоставляет типизированный, расширяемый интерфейс для создания ботов в мессенджере [Max](https://max.ru).
+An asyncio Python framework for the [Max Bot API](https://dev.max.ru/), inspired by [aiogram](https://github.com/aiogram/aiogram).
+It gives you a typed, extensible interface for building bots for the [Max](https://max.ru) messenger.
 
-**Совместимость:** Max Bot API v0.0.34 (dev.max.ru, ноябрь 2026). Что изменилось по сравнению с 1.1.0 — в [CHANGELOG](CHANGELOG.md).
-
-## Возможности
-
-### Ядро фреймворка
-
-- **Покрытие Max Bot API v0.0.34** — методы, типы и все 19 типов событий схемы (включая комментарии к постам каналов); устаревшее оставлено с `DeprecationWarning`
-- **Router + Dispatcher** — дерево роутеров с propagation событий, вложенность, lifecycle hooks
-- **Фильтры** — Command, ChatType, ContentType, CallbackData, MagicFilter (DSL), ExceptionType
-- **Middleware** — onion pattern, inner/outer и request-level middleware (RetryMiddleware, LoggingMiddleware)
-- **FSM** — конечные автоматы с MemoryStorage, RedisStorage и MongoStorage
-- **Scene** — высокоуровневый FSM для сложных диалогов (Scene, WizardScene, SceneRegistry)
-- **Multi-bot** — несколько ботов в одном Dispatcher
-- **Webhook** — aiohttp handler, WebhookManager с auto-resubscribe, проверка `secret`, IP whitelist security
-- **Polling** — long polling с exponential backoff и graceful shutdown (для разработки; в production — webhook)
-- **Keyboard builder** — InlineKeyboardBuilder с `adjust()` для раскладки кнопок
-- **Class-based handlers** — BaseHandler, MessageHandler, CallbackHandler
-- **Flags** — декораторы метаданных на хендлерах для use-case-specific middleware
-- **Dependency Injection** — автоматическое внедрение `bot`, `state`, `event` в хендлеры
-- **Типизация** — `py.typed`, mypy strict, Pydantic v2 модели
-
-### Уникальные фичи Max
-
-- **Message Constructor** — устарел: в API v0.0.34 его нет, методы оставлены с `DeprecationWarning` до 2.0
-- **Resumable Upload** — загрузка файлов до 4 GB чанками с возобновлением после сбоя
-
-### Утилиты
-
-- **I18n** — интернационализация через gettext (I18nMiddleware, LazyProxy)
-- **Text Formatting** — Bold, Italic, Underline, Highlight, Code, Quote, Link, UserMention builders
-- **ChatActionSender** — автоматическая отправка typing/recording actions
-- **MediaGroupBuilder** — групповая отправка медиа
-- **Deep Linking** — create_start_link, encode_payload, decode_payload
-- **WebApp Validation** — HMAC-SHA256 валидация initData
-- **CallbackAnswerMiddleware** — автоответ на callback если хендлер не ответил
-
-## Установка
+## Installation
 
 ```bash
 pip install maxogram
 ```
 
-Дополнительные зависимости:
+Optional extras:
 
 ```bash
-pip install maxogram[redis]   # RedisStorage для FSM
-pip install maxogram[mongodb]  # MongoStorage для FSM
-pip install maxogram[fast]    # uvloop + aiodns
-pip install maxogram[proxy]   # SOCKS-прокси
-pip install maxogram[i18n]    # интернационализация (gettext)
+pip install maxogram[redis]    # RedisStorage for FSM
+pip install maxogram[mongodb]  # MongoStorage for FSM
+pip install maxogram[fast]     # uvloop + aiodns
+pip install maxogram[proxy]    # SOCKS proxy support
+pip install maxogram[i18n]     # internationalization (gettext)
 ```
 
-## Быстрый старт
+Requires Python 3.11+.
+
+## Quickstart
+
+A minimal echo bot:
 
 ```python
 import os
@@ -76,12 +46,8 @@ router = Router()
 
 
 @router.message_created()
-async def echo(
-    event: Message,
-    bot: Bot,
-    **kwargs: object,
-) -> None:
-    """Повторяет любое текстовое сообщение."""
+async def echo(event: Message, bot: Bot, **kwargs: object) -> None:
+    """Reply with the text of the incoming message."""
     text = event.body.text
     chat_id = event.recipient.chat_id
     if text and chat_id:
@@ -94,60 +60,66 @@ dp.include_router(router)
 dp.run_polling(bot)
 ```
 
-Больше примеров: [`examples/`](examples/)
+More examples are in [`examples/`](examples/).
 
-## Основные концепции
+## Features
 
-### Router
+- **Max Bot API v0.0.34 coverage**: methods, types and all 19 event types from the schema, including comments on channel posts. Deprecated parts (such as the Message Constructor) are kept with a `DeprecationWarning` until 2.0.
+- **Router and Dispatcher**: a tree of routers with event propagation, nesting and lifecycle hooks.
+- **Filters**: `Command`, `ChatTypeFilter`, `ContentTypeFilter`, `CallbackData`, `MagicData`, `ExceptionTypeFilter` and a `MagicFilter` DSL.
+- **Middleware**: onion-style inner/outer middleware and request-level middleware (`RetryMiddleware`, `LoggingMiddleware`).
+- **FSM and Scenes**: finite state machines with `MemoryStorage`, `RedisStorage` and `MongoStorage`; `Scene` and `WizardScene` for multi-step dialogs.
+- **Webhook and polling**: aiohttp webhook handler with `secret` check and IP whitelist, `WebhookManager` with auto-resubscribe; long polling with exponential backoff and graceful shutdown.
+- **Multi-bot**: several bots in a single `Dispatcher`.
+- **Resumable upload**: files up to 4 GB are uploaded in chunks and can resume after a failure.
+- **Handlers and DI**: class-based handlers, handler flags, and dependency injection of `bot`, `state` and `event`.
+- **Utilities**: keyboard builder, text formatting builders (bold, italic, code, quote, links, mentions), i18n via gettext, `ChatActionSender`, `MediaGroupBuilder`, deep links, WebApp `initData` validation, `CallbackAnswerMiddleware`.
+- **Typing**: `py.typed`, mypy strict, Pydantic v2 models.
 
-Маршрутизатор событий. Содержит observer для каждого типа событий Max API (19 по схеме v0.0.34).
-Роутеры вкладываются друг в друга, образуя дерево — событие проходит по дереву до первого обработчика.
+### Routers and filters
 
 ```python
+from maxogram.dispatcher.router import Router
+from maxogram.filters import Command
+
 main_router = Router(name="main")
 admin_router = Router(name="admin")
 main_router.include_router(admin_router)
-```
 
-### Filters
 
-Фильтры определяют, какой хендлер обработает событие. Встроенные фильтры:
-`Command`, `ChatTypeFilter`, `ContentTypeFilter`, `CallbackData`, `MagicData`, `ExceptionTypeFilter`.
-
-```python
-from maxogram.filters import Command
-
-@router.message_created(Command("start"))
+@main_router.message_created(Command("start"))
 async def cmd_start(event, bot, command, **kwargs):
     ...
 ```
 
 ### Middleware
 
-Onion-pattern middleware для pre/post обработки. Два уровня: `outer_middleware` (до фильтров) и `inner_middleware` (после фильтров, перед хендлером).
-
 ```python
 from maxogram.dispatcher.middlewares.base import BaseMiddleware
+
 
 class LogMiddleware(BaseMiddleware):
     async def __call__(self, handler, event, data):
         print(f"Event: {event}")
         return await handler(event, data)
 
+
 router.message_created.outer_middleware.register(LogMiddleware())
 ```
 
+`outer_middleware` runs before filters, `inner_middleware` runs after filters and right before the handler.
+
 ### FSM
 
-Конечные автоматы для диалоговых сценариев. `State` + `StatesGroup` описывают состояния, `FSMContext` управляет переходами и данными.
-
 ```python
-from maxogram.fsm.state import State, StatesGroup
 from maxogram.fsm.context import FSMContext
+from maxogram.fsm.state import State, StatesGroup
+
 
 class Form(StatesGroup):
     name = State()
     age = State()
+
 
 @router.message_created()
 async def ask_name(event, bot, state: FSMContext, **kwargs):
@@ -157,36 +129,54 @@ async def ask_name(event, bot, state: FSMContext, **kwargs):
 
 ### Webhook
 
-Production-ready webhook с aiohttp. WebhookManager управляет lifecycle, auto-resubscribe и graceful shutdown.
-IPWhitelistMiddleware защищает endpoint от поддельных запросов.
-
-Max принимает webhook только по `https://` на порту 443 (иначе `ValueError`). Параметр `secret`
-(5–256 символов, `A-Z a-z 0-9 _ -`) Max присылает в заголовке `X-Max-Bot-Api-Secret`;
-при несовпадении handler отвечает 401:
+Max accepts webhooks only over `https://` on port 443 (otherwise `ValueError` is raised). Max sends the `secret`
+(5-256 characters, `A-Z a-z 0-9 _ -`) in the `X-Max-Bot-Api-Secret` header; on a mismatch the handler responds with 401.
 
 ```python
+import os
+
 from maxogram.webhook import WebhookManager
 
 manager = WebhookManager(dp, bot, secret=os.environ["MAX_WEBHOOK_SECRET"])
 manager.run("https://example.com/webhook")
 ```
 
-Long polling подходит для разработки: по документации Max он не предназначен для production,
-а событие `bot_admin_permissions_changed` приходит только через webhook.
+Long polling is meant for development: per the Max documentation it is not intended for production use,
+and the `bot_admin_permissions_changed` event is delivered through webhook only.
 
-### Домен API и сертификат Минцифры
+### Comments and bot commands
 
-С 19.07.2026 Max Bot API работает на `https://platform-api2.max.ru` — это адрес по умолчанию
-(`MaxAPIServer.base_url`). Домен использует сертификат, выпущенный УЦ Минцифры
-(«Russian Trusted Root CA»), которого нет в хранилище многих ОС, например Ubuntu и Debian.
-
-- **По умолчанию** `AiohttpSession` доверяет системному хранилищу, `certifi` и вшитому в библиотеку
-  корню Минцифры. Доверие действует только внутри сессии maxogram, глобальные настройки `ssl` не меняются. Но внутри сессии корень Минцифры доверен для **всех** HTTPS-запросов
-  maxogram (API, загрузка файлов, скачивание по URL, в том числе `URLInputFile`), а не только для Max;
-  кто хочет строже — передаёт свой `ssl_context` (см. ниже и `src/maxogram/client/README.md`).
-- **Свой контекст** заменяет доверие целиком (корень Минцифры в него придётся добавить самому):
+API methods are called via `bot(...)`:
 
 ```python
+from maxogram.methods.bot import EditMyCommands
+from maxogram.methods.comment import GetComments
+from maxogram.types.user import BotCommand
+
+await bot(EditMyCommands(commands=[BotCommand(name="start", description="Start")]))
+comments = await bot(GetComments(message_id="mid.123", count=20))
+```
+
+New comments arrive as the `comment_created` event (`@router.comment_created()`).
+
+## Compatibility
+
+- **Max Bot API v0.0.34** ([dev.max.ru](https://dev.max.ru/), November 2026). See the [CHANGELOG](CHANGELOG.md) for what changed since 1.1.0.
+- Python 3.11, 3.12, 3.13 (tested in CI).
+- Since 19 July 2026 the default API host is `https://platform-api2.max.ru` (`MaxAPIServer.base_url`).
+
+### Russian Trusted Root CA
+
+The API host uses a certificate issued by the Russian Ministry of Digital Development ("Russian Trusted Root CA"),
+which is missing from the trust store of many systems (for example Ubuntu and Debian). By default `AiohttpSession`
+trusts the system store, `certifi` and the root certificate bundled with the library. The trust applies only inside
+maxogram's session and does not change global `ssl` settings. Note that within the session this root is trusted for
+**all** HTTPS requests maxogram makes (API calls, file uploads, downloads by URL such as `URLInputFile`), not only for Max.
+
+To be stricter, pass your own `ssl_context`. It replaces the default trust entirely, so add the Russian root to it yourself:
+
+```python
+import os
 import ssl
 
 from maxogram.client.bot import Bot
@@ -196,52 +186,27 @@ context = ssl.create_default_context(cafile="/path/to/ca-bundle.pem")
 bot = Bot(token=os.environ["MAX_BOT_TOKEN"], session=AiohttpSession(ssl_context=context))
 ```
 
-Другой хост — `AiohttpSession(api=MaxAPIServer(base_url=...))`.
+To use another host: `AiohttpSession(api=MaxAPIServer(base_url=...))`. Details are in `src/maxogram/client/README.md`.
 
-### Комментарии и команды бота
+## Development
 
-Методы вызываются через `bot(...)`:
-
-```python
-from maxogram.methods.bot import EditMyCommands
-from maxogram.methods.comment import GetComments
-from maxogram.types.user import BotCommand
-
-await bot(EditMyCommands(commands=[BotCommand(name="start", description="Начать")]))
-comments = await bot(GetComments(message_id="mid.123", count=20))
-```
-
-Новые комментарии приходят событием `comment_created` (`@router.comment_created()`).
-
-## Инструменты разработчика
-
-### Schema Diff Tool
-
-CLI-инструмент для сравнения OpenAPI-схемы Max Bot API с кодом библиотеки. Помогает отслеживать расхождения при обновлении API.
+`schema-diff` compares the Max Bot API OpenAPI schema with the library code and reports new, removed and changed methods:
 
 ```bash
-poetry run schema-diff                        # сравнить с актуальной схемой
-poetry run schema-diff --schema path/to/openapi.json  # указать путь к схеме
+poetry run schema-diff                                  # compare with the current schema
+poetry run schema-diff --schema path/to/openapi.json    # use a local schema file
 ```
 
-Выводит: новые методы в API, удалённые методы, изменённые параметры.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the development workflow.
 
-## Документация
+## Documentation
 
-- [Быстрый старт](docs/quickstart.md)
-- [Архитектура](docs/architecture.md)
-- [Примеры](examples/)
+- [Quickstart guide](docs/quickstart.md) (in Russian)
+- [Architecture](docs/architecture.md) (in Russian)
+- [Examples](examples/)
 - [Max Bot API](https://dev.max.ru/)
+- [Changelog](CHANGELOG.md)
 
-## Требования
-
-- Python 3.11+
-- aiohttp >= 3.9
-- pydantic >= 2.4
-- magic-filter >= 1.0.12
-- aiofiles >= 23.2
-- certifi >= 2023.7
-
-## Лицензия
+## License
 
 [MIT](LICENSE)
