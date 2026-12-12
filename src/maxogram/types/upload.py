@@ -14,10 +14,15 @@ class UploadEndpoint(MaxObject):
 
 
 class UploadedInfo(MaxObject):
-    """Информация о загруженном файле (ответ сервера загрузки)."""
+    """Информация о загруженном файле (схема ``UploadedInfo``).
+
+    Единый класс: ответ сервера загрузки и payload ``Video/Audio/FileAttachmentRequest``
+    (он же доступен как ``maxogram.types.attachment.UploadedInfo``).
+    """
 
     token: str | None = None
+    """Токен загруженного файла для отправки вложения."""
 
 
-# Устаревшее имя UploadedInfo, сохранено для обратной совместимости.
+# Устаревшее имя UploadedInfo, сохранено для обратной совместимости (тот же класс).
 UploadedFileInfo = UploadedInfo
