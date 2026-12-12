@@ -10,6 +10,7 @@ from maxogram.types.markup import (
     HighlightedMarkup,
     LinkMarkup,
     MonospacedMarkup,
+    QuoteMarkup,
     StrikethroughMarkup,
     StrongMarkup,
     UnderlineMarkup,
@@ -23,6 +24,7 @@ from maxogram.utils.formatting import (
     Italic,
     Link,
     Pre,
+    Quote,
     Strikethrough,
     Text,
     TextBuilder,
@@ -228,6 +230,51 @@ class TestConcatenation:
         assert m.length == 3
 
 
+class TestQuote:
+    """Цитата (QuoteMarkup)."""
+
+    def test_quote_markup(self) -> None:
+        """Given Quote("x") и префикс, When render, Then QuoteMarkup со смещением."""
+        text, markup = (Text("а ") + Quote("цитата")).render()
+        assert text == "а цитата"
+        assert markup == [QuoteMarkup(from_=2, length=6)]
+
+    def test_quote_empty(self) -> None:
+        """Пустая цитата — нет markup."""
+        assert Quote("").render() == ("", [])
+
+    def test_quote_nested_bold_markup(self) -> None:
+        """Given жирный внутри цитаты, When render, Then оба markup с верными offset."""
+        text, markup = Quote(Text("а ") + Bold("б")).render(offset=1)
+        assert text == "а б"
+        assert markup == [
+            QuoteMarkup(from_=1, length=3),
+            StrongMarkup(from_=3, length=1),
+        ]
+
+    def test_quote_html(self) -> None:
+        """Quote -> <blockquote>."""
+        assert as_html(Quote("x")) == "<blockquote>x</blockquote>"
+
+    def test_quote_markdown(self) -> None:
+        """Quote -> `> ` в начале строки."""
+        assert as_markdown(Quote("x")) == "> x"
+
+    def test_quote_markdown_multiline(self) -> None:
+        """Каждая строка многострочной цитаты получает префикс `> `."""
+        assert as_markdown(Quote("a\nb")) == "> a\n> b"
+
+    def test_quote_nested_bold_html_markdown(self) -> None:
+        """Жирный внутри цитаты: вложенность не ломается."""
+        node = Quote(Text("а ") + Bold("б"))
+        assert as_html(node) == "<blockquote>а <b>б</b></blockquote>"
+        assert as_markdown(node) == "> а **б**"
+
+    def test_quote_html_escaping(self) -> None:
+        """Спецсимволы внутри цитаты экранируются в HTML."""
+        assert as_html(Quote("<x>")) == "<blockquote>&lt;x&gt;</blockquote>"
+
+
 class TestTextBuilder:
     """TextBuilder — альтернативный API."""
 
@@ -306,6 +353,26 @@ class TestAsHtml:
         """Underline -> <u>."""
         assert as_html(Underline("подчёркнуто")) == "<u>подчёркнуто</u>"
 
+    def test_highlight(self) -> None:
+        """Highlight -> <mark>."""
+        assert as_html(Highlight("x")) == "<mark>x</mark>"
+
+    def test_heading(self) -> None:
+        """Heading -> <h1>."""
+        assert as_html(Heading("Заголовок")) == "<h1>Заголовок</h1>"
+
+    def test_user_mention_by_id(self) -> None:
+        """UserMention с user_id -> <a href="max://user/id">."""
+        assert as_html(UserMention("Вася", user_id=42)) == '<a href="max://user/42">Вася</a>'
+
+    def test_user_mention_escaping(self) -> None:
+        """Текст упоминания экранируется."""
+        assert as_html(UserMention("<В>", user_id=1)) == '<a href="max://user/1">&lt;В&gt;</a>'
+
+    def test_user_mention_by_link_is_plain(self) -> None:
+        """Без user_id ссылки max://user нет — просто текст."""
+        assert as_html(UserMention("Вася", user_link="vasya")) == "Вася"
+
     def test_mixed(self) -> None:
         """Смешанный текст — теги в правильных позициях."""
         node = Text("Привет ") + Bold("мир") + Text("!")
@@ -354,6 +421,26 @@ class TestAsMarkdown:
     def test_strikethrough(self) -> None:
         """Strikethrough -> ~~text~~."""
         assert as_markdown(Strikethrough("зачёркнуто")) == "~~зачёркнуто~~"
+
+    def test_underline(self) -> None:
+        """Underline -> ++text++ (а не __, это жирный у Max)."""
+        assert as_markdown(Underline("x")) == "++x++"
+
+    def test_highlight(self) -> None:
+        """Highlight -> ^^text^^."""
+        assert as_markdown(Highlight("x")) == "^^x^^"
+
+    def test_heading(self) -> None:
+        """Heading -> # text."""
+        assert as_markdown(Heading("Заголовок")) == "# Заголовок"
+
+    def test_user_mention_by_id(self) -> None:
+        """UserMention с user_id -> [text](max://user/id)."""
+        assert as_markdown(UserMention("Вася", user_id=42)) == "[Вася](max://user/42)"
+
+    def test_user_mention_by_link_is_plain(self) -> None:
+        """Без user_id — просто текст."""
+        assert as_markdown(UserMention("Вася", user_link="vasya")) == "Вася"
 
     def test_mixed(self) -> None:
         """Смешанный текст."""
