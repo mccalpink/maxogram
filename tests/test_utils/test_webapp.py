@@ -11,6 +11,7 @@ from urllib.parse import urlencode
 import pytest
 
 from maxogram.utils.webapp import (
+    WebAppChat,
     WebAppInitData,
     WebAppUser,
     parse_init_data,
@@ -219,3 +220,67 @@ class TestWebAppUser:
         assert user.username == "test"
         assert user.language_code == "ru"
         assert user.is_premium is True
+
+
+class TestNewFields:
+    """chat, ip, user.photo_url (Max Bot API v0.0.34)."""
+
+    def test_parse_chat_ip_photo_url(self) -> None:
+        """Given initData с chat, ip, user.photo_url, When parse, Then поля разобраны."""
+        user = {"id": 1, "first_name": "A", "photo_url": "https://i.oneme.ru/p.jpg"}
+        init_data = _make_init_data(
+            user=user,
+            extra_fields={
+                "chat": json.dumps({"id": 12345, "type": "DIALOG"}),
+                "ip": "192.168.0.1",
+            },
+        )
+        result = parse_init_data(init_data, BOT_TOKEN)
+        assert result.chat == WebAppChat(id=12345, type="DIALOG")
+        assert result.ip == "192.168.0.1"
+        assert result.user is not None
+        assert result.user.photo_url == "https://i.oneme.ru/p.jpg"
+
+    def test_parse_user_photo_url_null(self) -> None:
+        """Given user.photo_url = null, When parse, Then photo_url is None."""
+        user = {"id": 1, "first_name": "A", "photo_url": None}
+        result = parse_init_data(_make_init_data(user=user), BOT_TOKEN)
+        assert result.user is not None
+        assert result.user.photo_url is None
+
+    def test_old_init_data_without_new_fields(self) -> None:
+        """Given старая initData без chat/ip/photo_url, When parse, Then валидна, поля None."""
+        result = parse_init_data(_make_init_data(), BOT_TOKEN)
+        assert result.chat is None
+        assert result.ip is None
+        assert result.user is not None
+        assert result.user.photo_url is None
+
+    def test_models_defaults(self) -> None:
+        """Модели: новые поля необязательны."""
+        data = WebAppInitData(auth_date=1, hash="h")
+        assert data.chat is None
+        assert data.ip is None
+        assert WebAppUser(id=1, first_name="A").photo_url is None
+        assert WebAppChat(id=1, type="CHAT").type == "CHAT"
+
+
+class TestDuplicateKeys:
+    """Страница валидации: каждый параметр, в т. ч. hash, ровно один раз."""
+
+    def test_duplicate_hash_rejected(self) -> None:
+        """Given два hash (один верный), When validate, Then False."""
+        init_data = _make_init_data()
+        assert validate_init_data(init_data + "&hash=" + "b" * 64, BOT_TOKEN) is False
+        assert validate_init_data("hash=" + "b" * 64 + "&" + init_data, BOT_TOKEN) is False
+
+    def test_duplicate_other_key_rejected(self) -> None:
+        """Given повтор иного ключа, When validate, Then False."""
+        init_data = _make_init_data()
+        assert validate_init_data(init_data + "&chat_instance=evil", BOT_TOKEN) is False
+
+    def test_parse_duplicate_hash_raises(self) -> None:
+        """Given два hash, When parse, Then ValueError."""
+        init_data = _make_init_data() + "&hash=" + "b" * 64
+        with pytest.raises(ValueError, match="invalid"):
+            parse_init_data(init_data, BOT_TOKEN)
