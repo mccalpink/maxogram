@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import warnings
-from typing import Any, ClassVar
+from typing import ClassVar, Self
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from maxogram.enums import SenderAction
 from maxogram.methods.base import MaxMethod
@@ -29,15 +29,17 @@ class GetChats(MaxMethod["ChatList"]):
     count: int | None = None
     marker: int | None = None
 
-    def model_post_init(self, context: Any, /) -> None:
+    @model_validator(mode="after")
+    def _warn_deprecated(self) -> Self:
         """Предупредить, что метод не поддерживается API."""
-        super().model_post_init(context)
+        # stacklevel=3: валидатор -> BaseModel.__init__ -> код пользователя
         warnings.warn(
             "GetChats устарел: GET /chats не поддерживается Max Bot API с июня 2026; "
             "список чатов собирайте из событий (bot_added и т. п.)",
             DeprecationWarning,
-            stacklevel=2,
+            stacklevel=3,
         )
+        return self
 
 
 class GetChat(MaxMethod["Chat"]):
@@ -65,14 +67,16 @@ class GetChatByLink(MaxMethod["Chat"]):
 
     chat_link: str
 
-    def model_post_init(self, context: Any, /) -> None:
+    @model_validator(mode="after")
+    def _warn_deprecated(self) -> Self:
         """Предупредить, что метода нет в API."""
-        super().model_post_init(context)
+        # stacklevel=3: валидатор -> BaseModel.__init__ -> код пользователя
         warnings.warn(
             "GetChatByLink устарел: метода нет в Max Bot API v0.0.34",
             DeprecationWarning,
-            stacklevel=2,
+            stacklevel=3,
         )
+        return self
 
 
 class EditChat(MaxMethod["Chat"]):
@@ -109,14 +113,16 @@ class DeleteChat(MaxMethod["SimpleQueryResult"]):
 
     chat_id: int
 
-    def model_post_init(self, context: Any, /) -> None:
+    @model_validator(mode="after")
+    def _warn_deprecated(self) -> Self:
         """Предупредить, что метода нет в API."""
-        super().model_post_init(context)
+        # stacklevel=3: валидатор -> BaseModel.__init__ -> код пользователя
         warnings.warn(
             "DeleteChat устарел: метода нет в Max Bot API v0.0.34",
             DeprecationWarning,
-            stacklevel=2,
+            stacklevel=3,
         )
+        return self
 
 
 class SendAction(MaxMethod["SimpleQueryResult"]):

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import pytest
 from pydantic import ValidationError
 
@@ -17,6 +19,9 @@ from maxogram.methods.chat import (
 )
 from maxogram.types.chat import Chat, ChatList
 from maxogram.types.misc import SimpleQueryResult
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 # ---------------------------------------------------------------------------
 # GetChats
@@ -327,9 +332,18 @@ class TestDeprecatedMethods:
         assert m.__http_method__ == "DELETE"
         assert m.chat_id == 7
 
-    def test_warning_points_to_caller(self) -> None:
-        """stacklevel указывает на код пользователя (этот файл), а не на chat.py."""
+    @pytest.mark.parametrize(
+        "factory",
+        [
+            lambda: GetChats(count=5),
+            lambda: GetChatByLink(chat_link="abc"),
+            lambda: DeleteChat(chat_id=7),
+        ],
+        ids=["GetChats", "GetChatByLink", "DeleteChat"],
+    )
+    def test_warning_points_to_caller(self, factory: Callable[[], object]) -> None:
+        """Given устаревший метод, When создание, Then одно предупреждение на файл теста."""
         with pytest.warns(DeprecationWarning) as rec:
-            DeleteChat(chat_id=7)
-        assert rec[0].filename != "chat.py"
-        assert not rec[0].filename.endswith("methods/chat.py")
+            factory()
+        assert len(rec) == 1
+        assert rec[0].filename == __file__
