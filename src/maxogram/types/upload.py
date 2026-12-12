@@ -9,9 +9,15 @@ class UploadEndpoint(MaxObject):
     """URL для загрузки файла (ответ POST /uploads)."""
 
     url: str
+    token: str | None = None
+    """Токен для video/audio: приходит сразу в ответе ``POST /uploads``."""
 
 
-class UploadedFileInfo(MaxObject):
-    """Информация о загруженном файле."""
+class UploadedInfo(MaxObject):
+    """Информация о загруженном файле (ответ сервера загрузки)."""
 
-    token: str
+    token: str | None = None
+
+
+# Устаревшее имя UploadedInfo, сохранено для обратной совместимости.
+UploadedFileInfo = UploadedInfo

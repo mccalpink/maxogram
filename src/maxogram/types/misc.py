@@ -31,6 +31,11 @@ class SimpleQueryResult(MaxObject):
 
     success: bool
     message: str | None = None
+    code: str | None = None
+    """Код ошибки при ``success=false`` (с ноября 2026), может быть null.
+
+    Ошибку определяйте по ``code``, а не по тексту ``message``.
+    """
 
 
 class ActionRequestBody(MaxObject):

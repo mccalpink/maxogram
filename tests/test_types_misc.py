@@ -12,6 +12,7 @@ from maxogram.types.misc import (
     SimpleQueryResult,
     UserIdsList,
 )
+from maxogram.types.upload import UploadedFileInfo, UploadedInfo, UploadEndpoint
 
 
 class TestImage:
@@ -41,6 +42,53 @@ class TestSimpleQueryResult:
         r = SimpleQueryResult(success=False, message="Error")
         assert r.success is False
         assert r.message == "Error"
+
+    def test_with_code(self) -> None:
+        """Given: ответ с success=false и code. Then: code доступен."""
+        r = SimpleQueryResult.model_validate(
+            {"success": False, "message": "m", "code": "chat.not.found"}
+        )
+        assert r.code == "chat.not.found"
+
+    def test_without_code(self) -> None:
+        """Given: ответ без code. Then: code is None."""
+        r = SimpleQueryResult.model_validate({"success": True})
+        assert r.code is None
+
+    def test_code_null(self) -> None:
+        """Given: code: null. Then: code is None."""
+        r = SimpleQueryResult.model_validate({"success": False, "code": None})
+        assert r.code is None
+
+
+class TestUploadEndpoint:
+    def test_with_token(self) -> None:
+        """Given: ответ POST /uploads для video/audio с token. Then: token заполнен."""
+        e = UploadEndpoint.model_validate({"url": "https://u.example/up", "token": "tok"})
+        assert e.url == "https://u.example/up"
+        assert e.token == "tok"
+
+    def test_without_token(self) -> None:
+        """Given: ответ без token (image/file). Then: token is None."""
+        e = UploadEndpoint.model_validate({"url": "https://u.example/up"})
+        assert e.token is None
+
+    def test_token_null(self) -> None:
+        e = UploadEndpoint.model_validate({"url": "https://u.example/up", "token": None})
+        assert e.token is None
+
+
+class TestUploadedInfo:
+    def test_without_token(self) -> None:
+        """Given: пустой объект. Then: token is None."""
+        assert UploadedInfo.model_validate({}).token is None
+
+    def test_with_token(self) -> None:
+        assert UploadedInfo.model_validate({"token": "t"}).token == "t"
+
+    def test_old_name_alias(self) -> None:
+        """Старое имя UploadedFileInfo — тот же класс."""
+        assert UploadedFileInfo is UploadedInfo
 
 
 class TestActionRequestBody:
