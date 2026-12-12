@@ -15,6 +15,15 @@ from maxogram.types.user import User
 
 logger = logging.getLogger(__name__)
 
+_MAX_ERROR_MESSAGE_LEN = 200
+
+
+def describe_validation_error(exc: ValidationError) -> str:
+    """Кратко описать первую ошибку валидации как ``loc: msg`` — без входных значений."""
+    first = exc.errors()[0]
+    loc = ".".join(str(part) for part in first["loc"])
+    return f"{loc}: {first['msg']}"
+
 
 class MessageCreatedUpdate(MaxObject):
     """Update: новое сообщение."""
@@ -296,6 +305,8 @@ class GetUpdatesResult(MaxObject):
 
     Каждый элемент `updates` разбирается отдельно: неизвестный `update_type`
     (WARNING) и невалидный апдейт (ERROR) пропускаются, остальные не страдают.
+    Пропуск происходит при любом исключении разбора, а не только ``ValidationError``.
+    В лог не попадают входные данные (тексты, имена) — только тип, место и причина.
     `marker` сохраняется всегда.
     """
 
@@ -324,8 +335,16 @@ class GetUpdatesResult(MaxObject):
                 if first["type"] == "union_tag_invalid":
                     logger.warning("Неизвестный update_type %r — update пропущен", update_type)
                 else:
-                    loc = ".".join(str(part) for part in first["loc"])
                     logger.error(
-                        "Update %r пропущен: невалиден (%s: %s)", update_type, loc, first["msg"]
+                        "Update %r пропущен: невалиден (%s)",
+                        update_type,
+                        describe_validation_error(exc),
                     )
+            except Exception as exc:  # одно событие не должно валить всю пачку
+                logger.error(
+                    "Update %r пропущен: ошибка разбора (%s: %s)",
+                    update_type,
+                    type(exc).__name__,
+                    str(exc)[:_MAX_ERROR_MESSAGE_LEN],
+                )
         return parsed

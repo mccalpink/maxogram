@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
@@ -396,6 +397,81 @@ class TestWebhookHandlerSecret:
 
         assert resp.status == 200
         dispatcher.feed_update.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_non_ascii_secret_returns_401(
+        self, secret_client: Any, dispatcher: MagicMock
+    ) -> None:
+        """Заголовок секрета с не-ASCII символами -> 401, хендлер не вызван."""
+        resp = await secret_client.post(
+            "/webhook",
+            json=_message_created_payload(),
+            headers={"X-Max-Bot-Api-Secret": "секрет-é"},
+        )
+
+        assert resp.status == 401
+        dispatcher.feed_update.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_surrogate_secret_returns_401(
+        self, secret_client: Any, dispatcher: MagicMock
+    ) -> None:
+        """Заголовок с невалидными UTF-8 байтами (суррогаты) -> 401, а не 500."""
+        import asyncio
+
+        body = json.dumps(_message_created_payload()).encode()
+        request = (
+            b"POST /webhook HTTP/1.1\r\nHost: localhost\r\n"
+            b"Content-Type: application/json\r\n"
+            b"X-Max-Bot-Api-Secret: bad\xff\xfe\r\n"
+            b"Content-Length: " + str(len(body)).encode() + b"\r\nConnection: close\r\n\r\n" + body
+        )
+        reader, writer = await asyncio.open_connection(secret_client.host, secret_client.port)
+        writer.write(request)
+        await writer.drain()
+        raw = await reader.read()
+        writer.close()
+
+        assert raw.startswith(b"HTTP/1.1 401")
+        dispatcher.feed_update.assert_not_awaited()
+
+
+class TestWebhookHandlerLogging:
+    """Логи вебхука не содержат пользовательских данных."""
+
+    @pytest.mark.asyncio
+    async def test_broken_known_update_logged_without_payload_values(
+        self, client: Any, dispatcher: MagicMock, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Битое известное событие -> 200, в логе нет текста сообщения и имён."""
+        secret_text = "СЕКРЕТНЫЙ-ТЕКСТ-ПОЛЬЗОВАТЕЛЯ"
+        payload = _message_created_payload(text=secret_text)
+        payload["message"]["sender"]["user_id"] = "не-число-Иван"
+        payload["message"]["recipient"]["chat_id"] = secret_text
+
+        with caplog.at_level(logging.DEBUG):
+            resp = await client.post("/webhook", json=payload)
+
+        assert resp.status == 200
+        dispatcher.feed_update.assert_not_awaited()
+        assert any(r.levelname == "ERROR" for r in caplog.records)
+        assert secret_text not in caplog.text
+        assert "не-число-Иван" not in caplog.text
+        assert "message_created" in caplog.text
+
+    @pytest.mark.asyncio
+    async def test_unknown_update_type_logged_as_warning(
+        self, client: Any, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Неизвестный update_type -> 200 и warning (как в polling)."""
+        with caplog.at_level(logging.INFO):
+            resp = await client.post(
+                "/webhook", json={"update_type": "future_unknown_event", "timestamp": 1}
+            )
+
+        assert resp.status == 200
+        warnings = [r for r in caplog.records if r.levelname == "WARNING"]
+        assert any("future_unknown_event" in r.getMessage() for r in warnings)
 
 
 class TestWebhookHandlerUpdateTypes:

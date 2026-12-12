@@ -461,3 +461,88 @@ class TestGetUpdatesResultResilience:
         obj = update_adapter.validate_python(self.VALID_MUTED)
         result = GetUpdatesResult(updates=[obj], marker=1)
         assert result.updates == [obj]
+
+    def test_non_validation_error_skips_only_that_item(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Given разбор одного элемента бросает не-ValidationError, Then остальные разобраны.
+
+        marker сохранён, в логе error с update_type и классом исключения; секретный
+        текст из входных данных в лог не попадает.
+        """
+        from maxogram.types import update as update_module
+
+        real = update_module._update_adapter.validate_python
+        secret_text = "СЕКРЕТНЫЙ-ТЕКСТ-ПОЛЬЗОВАТЕЛЯ"
+
+        def flaky(item: object, *args: object, **kwargs: object) -> object:
+            if isinstance(item, dict) and item.get("update_type") == "message_created":
+                raise RuntimeError("сбой разбора")
+            return real(item, *args, **kwargs)  # type: ignore[arg-type]
+
+        monkeypatch.setattr(update_module._update_adapter, "validate_python", flaky)
+        created = {
+            **self.VALID_CREATED,
+            "message": {**MESSAGE_DATA, "body": {"mid": "m", "seq": 1, "text": secret_text}},
+        }
+        with caplog.at_level(logging.WARNING, logger="maxogram.types.update"):
+            result = GetUpdatesResult.model_validate(
+                {"updates": [created, self.VALID_MUTED], "marker": 11}
+            )
+        assert len(result.updates) == 1
+        assert isinstance(result.updates[0], DialogMutedUpdate)
+        assert result.marker == 11
+        errors = [r for r in caplog.records if r.levelno == logging.ERROR]
+        assert len(errors) == 1
+        text = errors[0].getMessage()
+        assert "message_created" in text
+        assert "RuntimeError" in text
+        assert secret_text not in caplog.text
+
+    def test_warning_as_error_skips_item(self, caplog: pytest.LogCaptureFixture) -> None:
+        """Given предупреждение, превращённое в ошибку (-W error), Then элемент пропущен."""
+        import warnings
+
+        from pydantic import BaseModel
+
+        from maxogram.types import update as update_module
+
+        class _Warns(BaseModel):
+            update_type: str = "x"
+
+            def __init__(self, **data: object) -> None:
+                warnings.warn("устарело", DeprecationWarning, stacklevel=2)
+                super().__init__(**data)
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            with pytest.MonkeyPatch.context() as mp:
+                mp.setattr(
+                    update_module._update_adapter,
+                    "validate_python",
+                    lambda item, *a, **k: _Warns(),
+                )
+                with caplog.at_level(logging.ERROR, logger="maxogram.types.update"):
+                    result = GetUpdatesResult.model_validate(
+                        {"updates": [{"update_type": "x"}], "marker": 3}
+                    )
+        assert result.updates == []
+        assert result.marker == 3
+        assert any("DeprecationWarning" in r.getMessage() for r in caplog.records)
+
+    def test_validation_error_log_has_no_input_value(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Given битое событие с текстом, Then в логе loc/msg, но не входные данные."""
+        secret_text = "СЕКРЕТНЫЙ-ТЕКСТ-ПОЛЬЗОВАТЕЛЯ"
+        broken = {
+            "update_type": "message_removed",
+            "timestamp": 1,
+            "message_id": 12345,  # не строка -> ValidationError
+            "chat_id": secret_text,  # не число -> значение попадает в input_value
+        }
+        with caplog.at_level(logging.WARNING, logger="maxogram.types.update"):
+            result = GetUpdatesResult.model_validate({"updates": [broken]})
+        assert result.updates == []
+        assert any(r.levelno == logging.ERROR for r in caplog.records)
+        assert secret_text not in caplog.text
