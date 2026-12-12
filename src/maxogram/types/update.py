@@ -1,15 +1,19 @@
-"""Типы обновлений (updates) Max API — 13 типов."""
+"""Типы обновлений (updates) Max API — 22 типа (19 по схеме v0.0.34 + 3 устаревших)."""
 
 from __future__ import annotations
 
-from typing import Annotated, Literal, Union
+import logging
+from typing import Annotated, Any, Literal, Union
 
-from pydantic import Field
+from pydantic import Field, TypeAdapter, ValidationError, field_validator
 
+from maxogram.enums import ChatAdminPermission
 from maxogram.types.base import MaxObject
 from maxogram.types.callback import Callback
 from maxogram.types.message import Message
 from maxogram.types.user import User
+
+logger = logging.getLogger(__name__)
 
 
 class MessageCreatedUpdate(MaxObject):
@@ -52,7 +56,10 @@ class MessageRemovedUpdate(MaxObject):
 
 
 class MessageChatCreatedUpdate(MaxObject):
-    """Update: создан чат через ChatButton."""
+    """Update: создан чат через ChatButton.
+
+    Устарело: нет в API v0.0.34 (удалён из схемы), разбор оставлен для совместимости.
+    """
 
     update_type: Literal["message_chat_created"] = "message_chat_created"
     timestamp: int
@@ -63,7 +70,10 @@ class MessageChatCreatedUpdate(MaxObject):
 
 
 class MessageConstructionRequestUpdate(MaxObject):
-    """Update: запрос конструктора сообщений."""
+    """Update: запрос конструктора сообщений.
+
+    Устарело: нет в API v0.0.34 (удалён из схемы), разбор оставлен для совместимости.
+    """
 
     update_type: Literal["message_construction_request"] = "message_construction_request"
     timestamp: int
@@ -75,7 +85,10 @@ class MessageConstructionRequestUpdate(MaxObject):
 
 
 class MessageConstructedUpdate(MaxObject):
-    """Update: конструктор завершил работу."""
+    """Update: конструктор завершил работу.
+
+    Устарело: нет в API v0.0.34 (удалён из схемы), разбор оставлен для совместимости.
+    """
 
     update_type: Literal["message_constructed"] = "message_constructed"
     timestamp: int
@@ -96,12 +109,15 @@ class BotStartedUpdate(MaxObject):
 
 
 class BotAddedUpdate(MaxObject):
-    """Update: бот добавлен в чат."""
+    """Update: бот добавлен в чат.
+
+    С ноября 2026 API не присылает `user` — поле может быть `None`.
+    """
 
     update_type: Literal["bot_added"] = "bot_added"
     timestamp: int
     chat_id: int
-    user: User
+    user: User | None = None
     is_channel: bool = False
     user_locale: str | None = None
 
@@ -124,6 +140,7 @@ class UserAddedUpdate(MaxObject):
     timestamp: int
     chat_id: int
     user: User
+    is_channel: bool = False
     inviter_id: int | None = None
     user_locale: str | None = None
 
@@ -135,6 +152,7 @@ class UserRemovedUpdate(MaxObject):
     timestamp: int
     chat_id: int
     user: User
+    is_channel: bool = False
     admin_id: int | None = None
     user_locale: str | None = None
 
@@ -148,6 +166,97 @@ class ChatTitleChangedUpdate(MaxObject):
     user: User
     title: str
     user_locale: str | None = None
+
+
+class CommentCreatedUpdate(MaxObject):
+    """Update: создан комментарий к посту канала."""
+
+    update_type: Literal["comment_created"] = "comment_created"
+    timestamp: int
+    message: Message
+
+
+class CommentEditedUpdate(MaxObject):
+    """Update: комментарий к посту канала отредактирован."""
+
+    update_type: Literal["comment_edited"] = "comment_edited"
+    timestamp: int
+    message: Message
+
+
+class CommentRemovedUpdate(MaxObject):
+    """Update: комментарий к посту канала удалён."""
+
+    update_type: Literal["comment_removed"] = "comment_removed"
+    timestamp: int
+    message_id: str
+    chat_id: int
+    post_id: str
+    user_id: int
+
+
+class BotStoppedUpdate(MaxObject):
+    """Update: пользователь остановил бота."""
+
+    update_type: Literal["bot_stopped"] = "bot_stopped"
+    timestamp: int
+    chat_id: int
+    user: User
+    user_locale: str | None = None
+
+
+class DialogClearedUpdate(MaxObject):
+    """Update: пользователь очистил историю диалога."""
+
+    update_type: Literal["dialog_cleared"] = "dialog_cleared"
+    timestamp: int
+    chat_id: int
+    user: User
+    user_locale: str | None = None
+
+
+class DialogRemovedUpdate(MaxObject):
+    """Update: пользователь удалил диалог."""
+
+    update_type: Literal["dialog_removed"] = "dialog_removed"
+    timestamp: int
+    chat_id: int
+    user: User
+    user_locale: str | None = None
+
+
+class DialogMutedUpdate(MaxObject):
+    """Update: пользователь отключил уведомления диалога."""
+
+    update_type: Literal["dialog_muted"] = "dialog_muted"
+    timestamp: int
+    chat_id: int
+    user: User
+    muted_until: int
+    user_locale: str | None = None
+
+
+class DialogUnmutedUpdate(MaxObject):
+    """Update: пользователь включил уведомления диалога."""
+
+    update_type: Literal["dialog_unmuted"] = "dialog_unmuted"
+    timestamp: int
+    chat_id: int
+    user: User
+    user_locale: str | None = None
+
+
+class BotAdminPermissionsChangedUpdate(MaxObject):
+    """Update: изменились права администратора бота."""
+
+    update_type: Literal["bot_admin_permissions_changed"] = "bot_admin_permissions_changed"
+    timestamp: int
+    chat_id: int
+    user_id: int
+    bot_id: int
+    is_channel: bool
+    is_admin: bool
+    permissions: list[ChatAdminPermission] | None = None
 
 
 Update = Annotated[
@@ -165,13 +274,58 @@ Update = Annotated[
         UserAddedUpdate,
         UserRemovedUpdate,
         ChatTitleChangedUpdate,
+        CommentCreatedUpdate,
+        CommentEditedUpdate,
+        CommentRemovedUpdate,
+        BotStoppedUpdate,
+        DialogClearedUpdate,
+        DialogRemovedUpdate,
+        DialogMutedUpdate,
+        DialogUnmutedUpdate,
+        BotAdminPermissionsChangedUpdate,
     ],
     Field(discriminator="update_type"),
 ]
 
 
+_update_adapter: TypeAdapter[Any] = TypeAdapter(Update)
+
+
 class GetUpdatesResult(MaxObject):
-    """Результат long polling (GET /updates)."""
+    """Результат long polling (GET /updates).
+
+    Каждый элемент `updates` разбирается отдельно: неизвестный `update_type`
+    (WARNING) и невалидный апдейт (ERROR) пропускаются, остальные не страдают.
+    `marker` сохраняется всегда.
+    """
 
     updates: list[Update]
     marker: int | None = None
+
+    @field_validator("updates", mode="before")
+    @classmethod
+    def _parse_updates_tolerantly(cls, value: Any) -> Any:
+        """Разобрать апдейты по одному, пропуская неизвестные и битые."""
+        if not isinstance(value, list):
+            return value
+        parsed: list[Any] = []
+        for item in value:
+            if isinstance(item, MaxObject):
+                parsed.append(item)  # уже готовый объект (например, собран вручную)
+                continue
+            if not isinstance(item, dict):
+                logger.error("Update пропущен: ожидался объект, получен %s", type(item).__name__)
+                continue
+            update_type = item.get("update_type")
+            try:
+                parsed.append(_update_adapter.validate_python(item))
+            except ValidationError as exc:
+                first = exc.errors()[0]
+                if first["type"] == "union_tag_invalid":
+                    logger.warning("Неизвестный update_type %r — update пропущен", update_type)
+                else:
+                    loc = ".".join(str(part) for part in first["loc"])
+                    logger.error(
+                        "Update %r пропущен: невалиден (%s: %s)", update_type, loc, first["msg"]
+                    )
+        return parsed

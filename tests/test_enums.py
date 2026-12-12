@@ -85,10 +85,21 @@ class TestAttachmentType:
 
 
 class TestUpdateType:
-    """Тесты UpdateType — 13 типов событий Max API."""
+    """Тесты UpdateType — 22 типа событий (19 схемы v0.0.34 + 3 устаревших)."""
 
-    def test_all_13_types(self) -> None:
-        assert len(UpdateType) == 13
+    def test_all_22_types(self) -> None:
+        assert len(UpdateType) == 22
+
+    def test_new_values(self) -> None:
+        assert UpdateType.COMMENT_CREATED == "comment_created"
+        assert UpdateType.COMMENT_EDITED == "comment_edited"
+        assert UpdateType.COMMENT_REMOVED == "comment_removed"
+        assert UpdateType.BOT_STOPPED == "bot_stopped"
+        assert UpdateType.DIALOG_CLEARED == "dialog_cleared"
+        assert UpdateType.DIALOG_REMOVED == "dialog_removed"
+        assert UpdateType.DIALOG_MUTED == "dialog_muted"
+        assert UpdateType.DIALOG_UNMUTED == "dialog_unmuted"
+        assert UpdateType.BOT_ADMIN_PERMISSIONS_CHANGED == "bot_admin_permissions_changed"
 
     def test_values(self) -> None:
         assert UpdateType.MESSAGE_CREATED == "message_created"
