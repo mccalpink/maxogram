@@ -96,10 +96,26 @@ class BaseSession(ABC):
         """Проверить ответ API, вернуть результат или бросить исключение.
 
         Max API формат:
-        - 200: прямой JSON результат (НЕ обёрнут как в Telegram)
-        - 4xx/5xx: {"error": "...", "code": "...", "message": "..."}
+        - 200: прямой JSON результат (НЕ обёрнут как в Telegram). Ответ
+          ``{"success": false, "code": ..., "message": ...}`` с HTTP 200 —
+          не исключение: возвращается как результат метода.
+        - 4xx/5xx: {"error": "...", "code": "...", "message": "..."}; ``code``
+          может отсутствовать или быть ``null``. Тип исключения определяется
+          HTTP-статусом; тело без JSON (HTML от прокси, пустое) даёт
+          ``message`` — начало текста тела (до 200 символов) и ``code=None``.
         """
-        # 1. Parse JSON
+        # 1. Решение по HTTP-статусу — до разбора JSON: прокси/балансировщик
+        #    может вернуть HTML или пустое тело вместе с 4xx/5xx.
+        if status_code >= 400:
+            try:
+                error_data: Any = self._json_loads(content)
+            except Exception:
+                error_data = None
+                text = content.strip()[:200]
+                self._raise_for_status(status_code, {"message": text} if text else None)
+            self._raise_for_status(status_code, error_data)
+
+        # 2. Parse JSON успешного ответа
         try:
             json_data = self._json_loads(content)
         except Exception as e:
@@ -107,10 +123,6 @@ class BaseSession(ABC):
                 f"Failed to parse JSON: {content[:200]}",
                 original_error=e,
             ) from e
-
-        # 2. Error mapping
-        if status_code >= 400:
-            self._raise_for_status(status_code, json_data)
 
         # 3. Success — deserialize через Pydantic
         returning: type = method.__returning__
@@ -129,8 +141,9 @@ class BaseSession(ABC):
 
         if isinstance(json_data, dict):
             error_str = json_data.get("error")
-            code = json_data.get("code")
-            message = json_data.get("message", "Unknown error")
+            raw_code = json_data.get("code")
+            code = raw_code if isinstance(raw_code, str) else None
+            message = json_data.get("message") or "Unknown error"
             raw_retry = json_data.get("retry_after")
             if raw_retry is not None:
                 retry_after = float(raw_retry)

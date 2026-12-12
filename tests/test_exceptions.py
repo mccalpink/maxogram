@@ -84,6 +84,31 @@ class TestMaxAPIError:
         assert err.status_code == 500
 
 
+class TestMaxAPIErrorCodeMessage:
+    """Поля code и message у всех API-исключений."""
+
+    def test_code_and_message(self) -> None:
+        err = MaxAPIError(status_code=400, error=None, error_message="m", code="proto.payload")
+        assert err.code == "proto.payload"
+        assert err.message == "m"
+
+    def test_code_defaults_to_none(self) -> None:
+        assert MaxAPIError(status_code=405, error=None, error_message="m").code is None
+
+    def test_subclasses_have_code_and_message(self) -> None:
+        errors: list[MaxAPIError] = [
+            MaxBadRequestError(error=None, error_message="m", code="c"),
+            MaxUnauthorizedError(error=None, error_message="m", code="c"),
+            MaxForbiddenError(error=None, error_message="m", code="c"),
+            MaxNotFoundError(error=None, error_message="m", code="c"),
+            MaxTooManyRequestsError(error=None, error_message="m", code="c"),
+            MaxServerError(status_code=502, error=None, error_message="m", code="c"),
+        ]
+        for err in errors:
+            assert err.code == "c"
+            assert err.message == "m"
+
+
 class TestMaxBadRequestError:
     """Тесты 400 Bad Request."""
 

@@ -355,6 +355,85 @@ class TestCheckResponseErrors:
         assert exc_info.value.code is None
 
 
+class TestCheckResponseTransport:
+    """Статус HTTP решает раньше JSON; code; 200 + success:false; 405."""
+
+    def test_502_html_body(self) -> None:
+        """Given 502 с HTML от прокси, When check_response, Then MaxServerError."""
+        with pytest.raises(MaxServerError) as exc_info:
+            ConcreteSession().check_response(
+                FakeMethodSimple(), 502, "<html><body>Bad Gateway</body></html>"
+            )
+        assert exc_info.value.status_code == 502
+        assert exc_info.value.code is None
+        assert exc_info.value.message.startswith("<html>")
+
+    def test_html_message_truncated(self) -> None:
+        """Длинное не-JSON тело обрезается до 200 символов."""
+        with pytest.raises(MaxServerError) as exc_info:
+            ConcreteSession().check_response(FakeMethodSimple(), 503, "x" * 500)
+        assert exc_info.value.message == "x" * 200
+
+    def test_500_empty_body(self) -> None:
+        """Given 500 с пустым телом, Then MaxServerError, а не ClientDecodeError."""
+        with pytest.raises(MaxServerError) as exc_info:
+            ConcreteSession().check_response(FakeMethodSimple(), 500, "")
+        assert exc_info.value.code is None
+        assert exc_info.value.message == "Unknown error"
+
+    def test_non_json_4xx_by_status(self) -> None:
+        """Не-JSON тело при 404/429 даёт исключение по статусу."""
+        session = ConcreteSession()
+        with pytest.raises(MaxNotFoundError):
+            session.check_response(FakeMethodSimple(), 404, "Not Found")
+        with pytest.raises(MaxTooManyRequestsError):
+            session.check_response(FakeMethodSimple(), 429, "<html>slow down</html>")
+
+    def test_400_code(self) -> None:
+        """400 с code в теле → .code и .message."""
+        content = json.dumps({"code": "proto.payload", "message": "Bad payload"})
+        with pytest.raises(MaxBadRequestError) as exc_info:
+            ConcreteSession().check_response(FakeMethodSimple(), 400, content)
+        assert exc_info.value.code == "proto.payload"
+        assert exc_info.value.message == "Bad payload"
+
+    def test_404_without_code(self) -> None:
+        """404 без code → code is None."""
+        content = json.dumps({"message": "no chat"})
+        with pytest.raises(MaxNotFoundError) as exc_info:
+            ConcreteSession().check_response(FakeMethodSimple(), 404, content)
+        assert exc_info.value.code is None
+
+    def test_404_null_code(self) -> None:
+        """404 с code: null → code is None."""
+        content = json.dumps({"code": None, "message": "no chat"})
+        with pytest.raises(MaxNotFoundError) as exc_info:
+            ConcreteSession().check_response(FakeMethodSimple(), 404, content)
+        assert exc_info.value.code is None
+
+    def test_200_success_false_is_result(self) -> None:
+        """200 + success:false → результат, не исключение (D3)."""
+        content = json.dumps({"success": False, "code": "chat.denied", "message": "denied"})
+        result = ConcreteSession().check_response(FakeMethodSimple(), 200, content)
+        assert isinstance(result, SimpleQueryResult)
+        assert result.success is False
+        assert result.message == "denied"
+
+    def test_405_generic_api_error(self) -> None:
+        """405 → общее MaxAPIError (отдельного класса нет)."""
+        content = json.dumps({"code": "method.not.allowed", "message": "nope"})
+        with pytest.raises(MaxAPIError) as exc_info:
+            ConcreteSession().check_response(FakeMethodSimple(), 405, content)
+        assert type(exc_info.value) is MaxAPIError
+        assert exc_info.value.status_code == 405
+        assert exc_info.value.code == "method.not.allowed"
+
+    def test_200_invalid_json_still_decode_error(self) -> None:
+        """200 с не-JSON телом по-прежнему ClientDecodeError."""
+        with pytest.raises(ClientDecodeError):
+            ConcreteSession().check_response(FakeMethodSimple(), 200, "<html>")
+
+
 # --- Тест __call__ ---
 
 
