@@ -94,13 +94,16 @@ class Dispatcher(Router):
         "message_created": "message",
         "message_edited": "message",
         "message_callback": "callback",
+        "comment_created": "message",
+        "comment_edited": "message",
     }
 
     async def _listen_update(self, update: Any, **kwargs: Any) -> Any:
         """Разделить Update на тип и извлечь event-объект.
 
-        Для message_created/message_edited извлекается Message,
-        для message_callback — Callback. Остальные update'ы передаются целиком.
+        Для message_created/message_edited/comment_created/comment_edited
+        извлекается Message, для message_callback — Callback.
+        Остальные update'ы передаются целиком.
         Оригинальный Update всегда доступен через kwargs["event_update"]
         (устанавливается в feed_update).
         """

@@ -14,9 +14,20 @@ from maxogram.dispatcher.event.max import MaxEventObserver
 from maxogram.dispatcher.middlewares.context import MaxContextMiddleware
 from maxogram.dispatcher.middlewares.error import ErrorEvent, ErrorsMiddleware
 from maxogram.dispatcher.router import Router
-from maxogram.enums import ChatType
+from maxogram.enums import ChatAdminPermission, ChatType
 from maxogram.types.message import Message, MessageBody, Recipient
-from maxogram.types.update import MessageCreatedUpdate
+from maxogram.types.update import (
+    BotAdminPermissionsChangedUpdate,
+    BotStoppedUpdate,
+    CommentCreatedUpdate,
+    CommentEditedUpdate,
+    CommentRemovedUpdate,
+    DialogClearedUpdate,
+    DialogMutedUpdate,
+    DialogRemovedUpdate,
+    DialogUnmutedUpdate,
+    MessageCreatedUpdate,
+)
 from maxogram.types.user import User
 
 
@@ -492,4 +503,134 @@ class TestOuterMiddlewareOnEventObserverViaFeedUpdate:
             "event_outer",
             "event_inner",
             "handler",
+        ]
+
+
+def _make_message() -> Message:
+    """Создать Message для событий комментариев."""
+    user = User(user_id=1, name="Test", is_bot=False, last_activity_time=0)
+    recipient = Recipient(chat_id=100, chat_type=ChatType.CHANNEL)
+    body = MessageBody(mid="mid-c", seq=1, text="comment")
+    return Message(sender=user, recipient=recipient, timestamp=0, body=body)
+
+
+def _make_user() -> User:
+    return User(user_id=1, name="Test", is_bot=False, last_activity_time=0)
+
+
+def _new_events() -> list[tuple[str, Any]]:
+    """9 новых событий API v0.0.34: (имя observer'а, апдейт)."""
+    user = _make_user()
+    return [
+        ("comment_created", CommentCreatedUpdate(timestamp=1, message=_make_message())),
+        ("comment_edited", CommentEditedUpdate(timestamp=1, message=_make_message())),
+        (
+            "comment_removed",
+            CommentRemovedUpdate(
+                timestamp=1, message_id="m1", chat_id=100, post_id="p1", user_id=1
+            ),
+        ),
+        ("bot_stopped", BotStoppedUpdate(timestamp=1, chat_id=100, user=user)),
+        ("dialog_cleared", DialogClearedUpdate(timestamp=1, chat_id=100, user=user)),
+        ("dialog_removed", DialogRemovedUpdate(timestamp=1, chat_id=100, user=user)),
+        ("dialog_muted", DialogMutedUpdate(timestamp=1, chat_id=100, user=user, muted_until=5)),
+        ("dialog_unmuted", DialogUnmutedUpdate(timestamp=1, chat_id=100, user=user)),
+        (
+            "bot_admin_permissions_changed",
+            BotAdminPermissionsChangedUpdate(
+                timestamp=1,
+                chat_id=100,
+                user_id=1,
+                bot_id=2,
+                is_channel=True,
+                is_admin=True,
+                permissions=[ChatAdminPermission.READ_ALL_MESSAGES],
+            ),
+        ),
+    ]
+
+
+class TestNewEvents:
+    """Новые события API v0.0.34 доходят до хендлеров."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("event_name", "update"), _new_events())
+    async def test_new_event_reaches_handler(self, event_name: str, update: Any) -> None:
+        """Given хендлер на observer'е, When feed_update, Then хендлер вызван."""
+        dp = Dispatcher()
+        received: list[Any] = []
+
+        async def handler(event: Any) -> str:
+            received.append(event)
+            return "ok"
+
+        dp.observers[event_name].register(handler)
+        result = await dp.feed_update(_make_bot(), update)
+        assert result == "ok"
+        assert len(received) == 1
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("event_name", "update"),
+        [e for e in _new_events() if e[0] not in ("comment_created", "comment_edited")],
+    )
+    async def test_non_comment_event_passed_whole(self, event_name: str, update: Any) -> None:
+        """Остальные новые события передаются целым Update."""
+        dp = Dispatcher()
+        received: list[Any] = []
+
+        async def handler(event: Any) -> None:
+            received.append(event)
+
+        dp.observers[event_name].register(handler)
+        await dp.feed_update(_make_bot(), update)
+        assert received == [update]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("event_name", "update_cls"),
+        [("comment_created", CommentCreatedUpdate), ("comment_edited", CommentEditedUpdate)],
+    )
+    async def test_comment_event_gives_message(self, event_name: str, update_cls: Any) -> None:
+        """Given comment_created/edited, When feed_update, Then хендлер получает Message."""
+        dp = Dispatcher()
+        message = _make_message()
+        received: list[Any] = []
+
+        async def handler(event: Any) -> None:
+            received.append(event)
+
+        dp.observers[event_name].register(handler)
+        await dp.feed_update(_make_bot(), update_cls(timestamp=1, message=message))
+        assert len(received) == 1
+        assert isinstance(received[0], Message)
+        assert received[0] is message
+
+    @pytest.mark.asyncio
+    async def test_comment_does_not_hit_message_created_handler(self) -> None:
+        """comment_created не попадает в message_created-хендлер (изоляция типов)."""
+        dp = Dispatcher()
+        called: list[str] = []
+
+        async def handler(event: Any) -> None:
+            called.append("message_created")
+
+        dp.message_created.register(handler)
+        result = await dp.feed_update(
+            _make_bot(), CommentCreatedUpdate(timestamp=1, message=_make_message())
+        )
+        assert result is UNHANDLED
+        assert called == []
+
+    def test_used_update_types_include_new_events(self) -> None:
+        """Список используемых типов (allowed_updates) включает новые события с хендлерами."""
+        dp = Dispatcher()
+
+        async def handler(event: Any) -> None: ...
+
+        dp.comment_created.register(handler)
+        dp.dialog_muted.register(handler)
+        assert dp.resolve_used_update_types(skip_events={"update", "error"}) == [
+            "comment_created",
+            "dialog_muted",
         ]
