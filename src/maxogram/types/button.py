@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-import warnings
-from typing import Annotated, Any, Literal, Union
+from typing import Annotated, Literal, Union
 
 from pydantic import Field
 
@@ -16,7 +15,8 @@ class CallbackButton(MaxObject):
 
     Поле ``intent`` устарело: в API v0.0.34 у кнопки нет визуального стиля.
     По умолчанию оно равно ``None`` и в запрос не попадает (тело собирается
-    с ``exclude_none=True``); явная передача вызывает ``DeprecationWarning``.
+    с ``exclude_none=True``); предупреждает об устаревании только билдер клавиатур
+    (модель — ещё и тип ответа, поэтому при разборе она молчит).
     """
 
     type: Literal["callback"] = "callback"
@@ -24,16 +24,6 @@ class CallbackButton(MaxObject):
     payload: str
     intent: Intent | None = None
     """Устарело: в API v0.0.34 поля нет; по умолчанию не отправляется."""
-
-    def model_post_init(self, context: Any, /) -> None:
-        """Предупредить об устаревшем ``intent``, если он задан явно."""
-        super().model_post_init(context)
-        if self.intent is not None:
-            warnings.warn(
-                "CallbackButton.intent устарел: поля нет в API v0.0.34",
-                DeprecationWarning,
-                stacklevel=2,
-            )
 
 
 class LinkButton(MaxObject):
@@ -87,7 +77,8 @@ class ClipboardButton(MaxObject):
 class ChatButton(MaxObject):
     """Кнопка создания чата.
 
-    Устарело: кнопки ``chat`` нет в API v0.0.34. Создание вызывает ``DeprecationWarning``.
+    Устарело: кнопки ``chat`` нет в API v0.0.34. Модель не предупреждает
+    (она же тип ответа); предупреждает билдер клавиатур.
     """
 
     type: Literal["chat"] = "chat"
@@ -96,15 +87,6 @@ class ChatButton(MaxObject):
     chat_description: str | None = None
     start_payload: str | None = None
     uuid: int | None = None
-
-    def model_post_init(self, context: Any, /) -> None:
-        """Предупредить, что кнопка ``chat`` устарела."""
-        super().model_post_init(context)
-        warnings.warn(
-            "ChatButton устарел: кнопки chat нет в API v0.0.34",
-            DeprecationWarning,
-            stacklevel=2,
-        )
 
 
 Button = Annotated[
