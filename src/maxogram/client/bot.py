@@ -456,17 +456,21 @@ class Bot:
         устарели (используйте ``after`` / ``before``): при их указании метод
         выдаёт ``DeprecationWarning``.
         """
-        return await self(
-            GetMessages(
-                chat_id=chat_id,
-                message_ids=message_ids,
-                from_=from_,
-                to=to,
-                before=before,
-                after=after,
-                count=count,
+        params: dict[str, Any] = {
+            "chat_id": chat_id,
+            "message_ids": message_ids,
+            "from_": from_,
+            "to": to,
+            "before": before,
+            "after": after,
+            "count": count,
+        }
+        if from_ is not None or to is not None:
+            _warn_deprecated(
+                "Параметры from_/to у Bot.get_messages устарели: используйте after/before"
             )
-        )
+            return await self(_build_silently(GetMessages, **params))
+        return await self(GetMessages(**params))
 
     async def get_message_by_id(self, message_id: str) -> Message:
         """GET /messages/{messageId} — Сообщение по ID."""
@@ -544,15 +548,14 @@ class Bot:
         в заголовке ``X-Max-Bot-Api-Secret`` webhook-запросов. ``version`` устарел
         и передаётся в метод, только если задан.
         """
-        extra: dict[str, Any] = {} if version is None else {"version": version}
-        return await self(
-            Subscribe(
-                url=url,
-                update_types=update_types,
-                secret=secret,
-                **extra,
+        if version is not None:
+            _warn_deprecated("Параметр version у Bot.subscribe устарел и будет удалён")
+            return await self(
+                _build_silently(
+                    Subscribe, url=url, update_types=update_types, secret=secret, version=version
+                )
             )
-        )
+        return await self(Subscribe(url=url, update_types=update_types, secret=secret))
 
     async def unsubscribe(self, url: str) -> SimpleQueryResult:
         """DELETE /subscriptions — Удалить webhook-подписку."""

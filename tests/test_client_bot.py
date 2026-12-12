@@ -772,6 +772,58 @@ class TestDeprecatedShortcuts:
         assert deprecations[0].filename == __file__
         assert isinstance(session.last_method, method_type)
 
+    async def test_subscribe_version_one_warning_at_user_code(
+        self, bot: Bot, session: MockSession
+    ) -> None:
+        """Given version, When subscribe, Then одно предупреждение на код пользователя."""
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            await bot.subscribe("https://example.com/webhook", version="1")
+
+        deprecations = [w for w in caught if issubclass(w.category, DeprecationWarning)]
+        assert len(deprecations) == 1
+        assert deprecations[0].filename == __file__
+        assert isinstance(session.last_method, Subscribe)
+        assert session.last_method.version == "1"
+
+    @pytest.mark.parametrize(
+        "kwargs",
+        [{"from_": 5}, {"to": 7}, {"from_": 5, "to": 7}],
+        ids=["from", "to", "from_and_to"],
+    )
+    async def test_get_messages_range_one_warning_at_user_code(
+        self, bot: Bot, session: MockSession, kwargs: dict[str, int]
+    ) -> None:
+        """Given from_/to, When get_messages, Then одно предупреждение на код пользователя."""
+        session.set_response(GetMessages, MESSAGE_LIST_DATA)
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            await bot.get_messages(chat_id=1, **kwargs)
+
+        deprecations = [w for w in caught if issubclass(w.category, DeprecationWarning)]
+        assert len(deprecations) == 1
+        assert deprecations[0].filename == __file__
+        method = session.last_method
+        assert isinstance(method, GetMessages)
+        assert method.from_ == kwargs.get("from_")
+        assert method.to == kwargs.get("to")
+
+    async def test_get_messages_without_deprecated_no_warning(
+        self, bot: Bot, session: MockSession
+    ) -> None:
+        """Given before/after, When get_messages, Then без предупреждений."""
+        session.set_response(GetMessages, MESSAGE_LIST_DATA)
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            await bot.get_messages(chat_id=1, before=10, after=5, count=3)
+
+        method = session.last_method
+        assert isinstance(method, GetMessages)
+        assert method.before == 10
+        assert method.after == 5
+
     async def test_get_chats_pytest_warns(self, bot: Bot, session: MockSession) -> None:
         """pytest.warns видит предупреждение shortcut'а."""
         session.set_response(GetChats, {"chats": [], "marker": None})
