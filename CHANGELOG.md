@@ -5,6 +5,62 @@
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-12
+
+Поддержка Max Bot API v0.0.34 (dev.max.ru, ноябрь 2026): [changelog API](https://dev.max.ru/docs-api/changelog-api/),
+[OpenAPI-схема](https://github.com/max-messenger/api-schema). В 1.1.0 разбор реальных ответов
+платформы мог падать, а один такой объект в пачке long polling зацикливал бота (marker не двигался) — это исправлено.
+
+### Added
+
+- **Новый домен и сертификат Минцифры** — `MaxAPIServer.base_url` по умолчанию `https://platform-api2.max.ru` (с 19.07.2026 запросы идут туда). `AiohttpSession` по умолчанию доверяет системному хранилищу, `certifi` и вшитому корню «Russian Trusted Root CA» (Минцифры); доверие действует только внутри сессии maxogram, глобальный `ssl` не меняется. Свой контекст: `AiohttpSession(ssl_context=...)` заменяет доверие целиком; другой хост — `AiohttpSession(api=MaxAPIServer(base_url=...))`
+- **Комментарии к постам каналов** — методы `GetComments`, `SendComment`, `EditComment`, `DeleteComment`, `GetComment`; типы `CommentMessage`, `CommentMessageBody`, `CommentMessageList`, `CommentLinkedMessage`, `NewCommentBody`, `SendCommentResult`; `Recipient.post_id`
+- **Команды бота** — метод `EditMyCommands` (`PATCH /me/commands`), типы `BotCommandsInfo`, `BotCommandsPatch`
+- **Видео** — метод `GetVideoAttachmentDetails` (`GET /videos/{videoToken}`), типы `VideoThumbnail`, `VideoUrls`, `VideoAttachmentDetails`; `AudioAttachment.transcription`
+- **Администраторы** — метод `RemoveAdmin`; типы `ChatAdmin`, `ChatAdminsList`, `ModifyMembersResult`, `FailedUserDetails`; `ChatMember.alias`; 5 новых прав `ChatAdminPermission`: `edit_link`, `edit`, `delete`, `can_call`, `view_stats` (всего 11)
+- **9 новых событий** — `comment_created`, `comment_edited`, `comment_removed`, `bot_stopped`, `dialog_cleared`, `dialog_removed`, `dialog_muted`, `dialog_unmuted`, `bot_admin_permissions_changed` (последнее приходит только через webhook): классы `*Update`, значения `UpdateType`, observer'ы в `Router`, поддержка в `MaxContextMiddleware`; `is_channel` у `user_added`/`user_removed`
+- **Webhook `secret`** — `Subscribe(secret=...)`, `WebhookManager(secret=...)`, `WebhookHandler(secret=...)`: Max присылает секрет в заголовке `X-Max-Bot-Api-Secret`, при несовпадении или отсутствии заголовка handler отвечает 401 (сравнение через `hmac.compare_digest`)
+- **Ошибки** — у `MaxAPIError` и наследников поля `code` и `message`; `SimpleQueryResult.code` (HTTP 200 + `success: false` по-прежнему результат, а не исключение)
+- **Кнопки** — `MessageButton`, `OpenAppButton`, `ClipboardButton`; в `InlineKeyboardBuilder` — `message_button()`, `open_app_button()`, `clipboard_button()`
+- **Форматирование** — узел `Quote` (`QuoteMarkup`, в Markdown `> `, в HTML `<blockquote>`); `Heading` в HTML — `<h1>`; упоминание `max://user/<id>`
+- **Shortcut'ы `Bot`** — `edit_my_commands`, `remove_admin`, `get_comments`, `send_comment`, `edit_comment`, `delete_comment`, `get_comment`, `get_video_attachment_details`; новые параметры `add_admins(admins)`, `edit_chat(description=...)`, `get_messages(before, after)`, `answer_on_callback(disable_link_preview=...)`, `subscribe(secret=...)`
+- **Прочее в API** — `ChatPatch.description` (`EditChat`), `GetMessages.before`/`after`, `AnswerOnCallback.disable_link_preview`, `WebAppChat`, `WebAppInitData.ip`/`chat`, `WebAppUser.photo_url`, `StickerAttachmentPayload.url`, `ContactAttachmentPayload.max_info`, `UploadEndpoint.token`, `UploadedInfo` (`UploadedFileInfo` остаётся алиасом)
+
+### Changed
+
+- **BREAKING:** `AddAdmins` / `Bot.add_admins` принимает `admins` (список `ChatAdmin` с правами) вместо `user_ids`. Старое тело API никогда не принимало, поэтому передача `user_ids` теперь даёт `ValueError`
+- **Смена поведения загрузки:** расширения `.webp`, `.svg`, `.avi`, `.flv`, `.wmv` теперь загружаются как `file` (закрытый список форматов в доках Max), `.heic` — как `image`; `token` для video/audio берётся из ответа `POST /uploads`, а не сервера загрузки
+- `User`: обязательны `first_name`, `is_bot`; `last_name` и `last_activity_time` необязательные. `User.name` сохранён для совместимости: если API его не прислал, собирается из `first_name`/`last_name`
+- `Subscribe.update_types` необязателен; `AddMembers` возвращает `ModifyMembersResult` (с `failed_user_ids`, `failed_user_details`)
+- `AttachmentType.IMAGE = "image"` (`PHOTO` — алиас того же значения); `VideoAttachment.thumbnail` — `VideoThumbnail`
+- `CallbackButton.intent` по умолчанию не отправляется (в API v0.0.34 поля нет)
+- `bot_added`: `user` теперь `User | None` (с ноября 2026 платформа его не присылает)
+- Webhook: список принимаемых событий берётся из `UpdateType`; URL подписки — только `https://` и порт 443 (иначе `ValueError`); неуспешная подписка при старте — `MaxAPIError`
+- Форматирование: `as_markdown` — подчёркнутый `++текст++`, выделенный `^^текст^^` (раньше `__` и `==`, а `__` в Max — жирный)
+
+### Fixed
+
+- Разбор реальных ответов API: `User` без `name`, 11 прав администратора, видео с превью `{url}`, кнопки `message`/`open_app`/`clipboard`, разметка `quote`, 9 новых событий, `bot_added` без `user`
+- Устойчивость long polling: неизвестный `update_type` пропускается (WARNING), битое событие — тоже (ERROR с типом), `marker` сохраняется и пачка не зацикливается
+- Ответ с ошибкой не в JSON (HTML от прокси, 502/503) — исключение по HTTP-статусу, а не `ClientDecodeError`
+- Webhook: битое событие известного типа — лог и ответ 200 (Max не ретраит и не отписывает бота)
+- Загрузка видео и аудио: `KeyError` из-за отсутствия `token` в ответе сервера загрузки
+- initData мини-приложения с повторяющимися ключами считается невалидной (в доках каждый параметр ровно один раз)
+
+### Deprecated
+
+Всё ниже остаётся рабочим и будет удалено в 2.0. С `DeprecationWarning`:
+
+- `GetChats` (с июня 2026 не поддерживается), `GetChatByLink`, `DeleteChat`, `EditMyInfo` (заменён `EditMyCommands`), `Construct` (`POST /answers/constructor`) и их shortcut'ы в `Bot`
+- `GetMessages.from_` / `to` — используйте `before` / `after`
+- `ChatButton` и кнопка `chat` в `InlineKeyboardBuilder` (в API её больше нет); явная передача `CallbackButton.intent`; `Subscribe.version`
+
+Только пометка в docstring:
+
+- `User.name`, `Message.constructor`, события `message_chat_created`, `message_construction_request`, `message_constructed` (нет в схеме с v0.0.33; разбор сохранён), `ContactAttachmentPayload.tam_info` (в схеме — `max_info`), `AttachmentType.PHOTO` (алиас `IMAGE`), `UploadedFileInfo` (алиас `UploadedInfo`), `Chat.chat_message_id`, `BotPatch`
+
+Не реализовано (см. PLAN): клиентский rate-limiter (30 rps), клиентская валидация границ полей (в т. ч. `limit` 1–1000 и `timeout` 0–90 в long polling).
+
 ## [1.1.0] - 2026-03-25
 
 ### Fixed
