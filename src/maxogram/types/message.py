@@ -13,6 +13,7 @@ from maxogram.types.user import User
 
 if TYPE_CHECKING:
     from maxogram.client.bot import Bot
+    from maxogram.types.comment import SendCommentResult
     from maxogram.types.misc import SimpleQueryResult
 
 
@@ -101,6 +102,15 @@ class Message(MaxObject):
             raise RuntimeError(msg)
         return self._bot  # type: ignore[no-any-return]
 
+    @staticmethod
+    def _ensure_no_attachments_in_comment(
+        attachments: list[AttachmentRequest] | None,
+    ) -> None:
+        """Вложения в комментариях API не допускает."""
+        if attachments:
+            msg = "Комментарии к постам не поддерживают вложения: отправьте текст без attachments."
+            raise ValueError(msg)
+
     async def answer(
         self,
         text: str | None = None,
@@ -109,9 +119,22 @@ class Message(MaxObject):
         link: NewMessageLink | None = None,
         notify: bool = True,
         format: TextFormat | None = None,  # noqa: A002
-    ) -> SendMessageResult:
-        """Отправить ответ в тот же чат."""
+    ) -> SendMessageResult | SendCommentResult:
+        """Отправить ответ в тот же чат.
+
+        Для комментария к посту канала (``recipient.post_id``) ответ уходит
+        комментарием к тому же посту, а не новым постом в канал; вложения
+        в комментариях API не допускает (``ValueError``).
+        """
         bot = self._get_bot()
+        if self.recipient.post_id is not None:
+            self._ensure_no_attachments_in_comment(attachments)
+            return await bot.send_comment(
+                message_id=self.recipient.post_id,
+                text=text,
+                link=link,
+                format=format,
+            )
         return await bot.send_message(
             chat_id=self.chat_id,
             text=text,
@@ -128,10 +151,23 @@ class Message(MaxObject):
         attachments: list[AttachmentRequest] | None = None,
         notify: bool = True,
         format: TextFormat | None = None,  # noqa: A002
-    ) -> SendMessageResult:
-        """Ответить на сообщение (с цитатой)."""
+    ) -> SendMessageResult | SendCommentResult:
+        """Ответить на сообщение (с цитатой).
+
+        Для комментария к посту канала (``recipient.post_id``) ответ уходит
+        комментарием к посту с цитатой этого комментария; вложения
+        в комментариях API не допускает (``ValueError``).
+        """
         bot = self._get_bot()
         reply_link = NewMessageLink(type=MessageLinkType.REPLY, mid=self.message_id)
+        if self.recipient.post_id is not None:
+            self._ensure_no_attachments_in_comment(attachments)
+            return await bot.send_comment(
+                message_id=self.recipient.post_id,
+                text=text,
+                link=reply_link,
+                format=format,
+            )
         return await bot.send_message(
             chat_id=self.chat_id,
             text=text,

@@ -94,6 +94,14 @@ class WebhookHandler:
                 status=400,
             )
 
+        # Корень JSON должен быть объектом (не массив, строка, число)
+        if not isinstance(data, dict):
+            logger.warning("Webhook: тело запроса не JSON-объект (%s)", type(data).__name__)
+            return web.json_response(
+                {"ok": False, "error": "invalid json"},
+                status=400,
+            )
+
         # Проверка наличия update_type
         update_type = data.get("update_type")
         if not update_type:
