@@ -136,3 +136,12 @@ class TestChatAdminPermission:
         assert ChatAdminPermission.CHANGE_CHAT_INFO == "change_chat_info"
         assert ChatAdminPermission.PIN_MESSAGE == "pin_message"
         assert ChatAdminPermission.WRITE == "write"
+        assert ChatAdminPermission.EDIT_LINK == "edit_link"
+        assert ChatAdminPermission.EDIT == "edit"
+        assert ChatAdminPermission.DELETE == "delete"
+        assert ChatAdminPermission.CAN_CALL == "can_call"
+        assert ChatAdminPermission.VIEW_STATS == "view_stats"
+
+    def test_count(self) -> None:
+        """Given схема v0.0.34, When перечисляем enum, Then ровно 11 значений."""
+        assert len(ChatAdminPermission) == 11
