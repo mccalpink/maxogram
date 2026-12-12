@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from typing import ClassVar
+import warnings
+from typing import ClassVar, Self
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from maxogram.enums import TextFormat
 from maxogram.methods.base import MaxMethod
@@ -61,20 +62,43 @@ class DeleteMessage(MaxMethod["SimpleQueryResult"]):
 
 
 class GetMessages(MaxMethod["MessageList"]):
-    """GET /messages — Получение сообщений."""
+    """GET /messages — Получение сообщений.
+
+    Сообщения идут в обратном порядке (последнее — первым).
+
+    Параметры ``before`` / ``after`` — границы по времени (timestamp, мс).
+    Параметры ``from_`` / ``to`` помечены в API v0.0.34 как ``deprecated``
+    (``from`` -> используйте ``after``, ``to`` -> используйте ``before``);
+    при их указании выдаётся ``DeprecationWarning``, значения уходят в запрос как раньше.
+    """
 
     __api_path__: ClassVar[str] = "/messages"
     __http_method__: ClassVar[str] = "GET"
     __returning__: ClassVar[type] = MessageList
     __query_params__: ClassVar[frozenset[str]] = frozenset(
-        {"chat_id", "message_ids", "from_", "to", "count"},
+        {"chat_id", "message_ids", "from_", "to", "before", "after", "count"},
     )
 
     chat_id: int | None = None
     message_ids: list[str] | None = None
     from_: int | None = Field(None, alias="from")
     to: int | None = None
+    before: int | None = None
+    after: int | None = None
     count: int | None = None
+
+    @model_validator(mode="after")
+    def _warn_deprecated_range(self) -> Self:
+        """Предупредить об устаревших from/to (устарели в API v0.0.34)."""
+        if self.from_ is not None or self.to is not None:
+            # stacklevel=3: валидатор -> BaseModel.__init__ -> код пользователя
+            warnings.warn(
+                "GetMessages: параметры from/to устарели в Max Bot API v0.0.34, "
+                "используйте after/before.",
+                DeprecationWarning,
+                stacklevel=3,
+            )
+        return self
 
 
 class GetMessageById(MaxMethod["Message"]):
