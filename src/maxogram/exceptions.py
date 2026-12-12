@@ -21,7 +21,12 @@ class MaxogramError(Exception):
 
 
 class MaxAPIError(MaxogramError):
-    """Ошибка Max Bot API (HTTP 4xx/5xx)."""
+    """Ошибка Max Bot API (HTTP 4xx/5xx).
+
+    ``code`` — машиночитаемый код ошибки из тела ответа (тип ошибки определяют
+    по нему, а не по тексту); может отсутствовать или быть ``None``.
+    ``message`` — текст ошибки (то же, что ``error_message``).
+    """
 
     def __init__(
         self,
@@ -35,6 +40,11 @@ class MaxAPIError(MaxogramError):
         self.error_message = error_message
         self.code = code
         super().__init__(f"[{status_code}] {error_message}")
+
+    @property
+    def message(self) -> str:
+        """Текст ошибки (синоним ``error_message``)."""
+        return self.error_message
 
 
 class MaxUnauthorizedError(MaxAPIError):
