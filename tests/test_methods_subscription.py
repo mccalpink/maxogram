@@ -2,8 +2,19 @@
 
 from __future__ import annotations
 
+import warnings
+from typing import Any
+
+import pytest
+
 from maxogram.methods.subscription import GetSubscriptions, Subscribe, Unsubscribe
 from maxogram.types.misc import GetSubscriptionsResult, SimpleQueryResult
+
+
+def _body(m: Subscribe) -> dict[str, Any]:
+    """Тело запроса — тот же вызов, что делает сессия."""
+    exclude = set(m.__query_params__) | set(m.__path_params__)
+    return m.model_dump(exclude=exclude, exclude_none=True)
 
 
 class TestGetSubscriptions:
@@ -49,23 +60,23 @@ class TestSubscribe:
 
     def test_create_with_version(self) -> None:
         """Опциональный параметр version."""
-        m = Subscribe(
-            url="https://example.com/webhook",
-            update_types=["message_created"],
-            version="0.3.0",
-        )
+        with pytest.warns(DeprecationWarning):
+            m = Subscribe(
+                url="https://example.com/webhook",
+                update_types=["message_created"],
+                version="0.3.0",
+            )
         assert m.version == "0.3.0"
 
     def test_body_contains_url_and_update_types(self) -> None:
         """Body содержит url, update_types, version."""
-        m = Subscribe(
-            url="https://example.com/webhook",
-            update_types=["message_created"],
-            version="0.3.0",
-        )
-        exclude = m.__query_params__ | set(m.__path_params__)
-        body = m.model_dump(exclude=exclude, exclude_none=True)
-        assert body == {
+        with pytest.warns(DeprecationWarning):
+            m = Subscribe(
+                url="https://example.com/webhook",
+                update_types=["message_created"],
+                version="0.3.0",
+            )
+        assert _body(m) == {
             "url": "https://example.com/webhook",
             "update_types": ["message_created"],
             "version": "0.3.0",
@@ -84,6 +95,37 @@ class TestSubscribe:
             "url": "https://example.com/webhook",
             "update_types": ["message_created"],
         }
+
+    def test_body_with_secret(self) -> None:
+        """Given secret, When тело, Then secret в теле, update_types нет."""
+        m = Subscribe(url="https://example.com/webhook", secret="my_secret-1")
+        assert _body(m) == {"url": "https://example.com/webhook", "secret": "my_secret-1"}
+
+    def test_body_only_url(self) -> None:
+        """Given только url, When тело, Then нет update_types, version, secret."""
+        m = Subscribe(url="https://example.com/webhook")
+        assert m.update_types is None
+        assert _body(m) == {"url": "https://example.com/webhook"}
+
+    def test_body_with_update_types(self) -> None:
+        """Given update_types, When тело, Then список в теле."""
+        m = Subscribe(url="https://example.com/webhook", update_types=["message_created"])
+        assert _body(m) == {
+            "url": "https://example.com/webhook",
+            "update_types": ["message_created"],
+        }
+
+    def test_version_deprecated(self) -> None:
+        """Given version, When создание, Then DeprecationWarning, значение в теле."""
+        with pytest.warns(DeprecationWarning, match="version"):
+            m = Subscribe(url="https://example.com/webhook", version="x")
+        assert _body(m) == {"url": "https://example.com/webhook", "version": "x"}
+
+    def test_no_warning_without_version(self) -> None:
+        """Given version=None, When создание, Then предупреждений нет."""
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            Subscribe(url="https://example.com/webhook", version=None, secret="abcde")
 
 
 class TestUnsubscribe:
