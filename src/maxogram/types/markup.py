@@ -84,6 +84,14 @@ class HighlightedMarkup(MaxObject):
     length: int
 
 
+class QuoteMarkup(MaxObject):
+    """Цитата (блок цитирования)."""
+
+    type: Literal["quote"] = "quote"
+    from_: int = Field(alias="from")
+    length: int
+
+
 MarkupElement = Annotated[
     Union[
         StrongMarkup,
@@ -95,6 +103,7 @@ MarkupElement = Annotated[
         UserMentionMarkup,
         HeadingMarkup,
         HighlightedMarkup,
+        QuoteMarkup,
     ],
     Field(discriminator="type"),
 ]
