@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from typing import Annotated, Literal, Union
 
-from pydantic import Field
+from pydantic import Field, TypeAdapter
 
+from maxogram.types._tolerant import tolerant_union
 from maxogram.types.base import MaxObject
 
 
@@ -92,7 +93,19 @@ class QuoteMarkup(MaxObject):
     length: int
 
 
-MarkupElement = Annotated[
+class UnknownMarkup(MaxObject):
+    """Элемент разметки неизвестного библиотеке типа.
+
+    Сохраняет ``type`` и сырые поля (доступны через ``model_extra``): новый тип разметки
+    от Max не роняет сообщение целиком.
+    """
+
+    type: str
+    from_: int | None = Field(default=None, alias="from")
+    length: int | None = None
+
+
+_KnownMarkupElement = Annotated[
     Union[
         StrongMarkup,
         EmphasizedMarkup,
@@ -107,3 +120,21 @@ MarkupElement = Annotated[
     ],
     Field(discriminator="type"),
 ]
+
+MarkupElement = Annotated[
+    Union[
+        StrongMarkup,
+        EmphasizedMarkup,
+        MonospacedMarkup,
+        LinkMarkup,
+        StrikethroughMarkup,
+        UnderlineMarkup,
+        UserMentionMarkup,
+        HeadingMarkup,
+        HighlightedMarkup,
+        QuoteMarkup,
+        UnknownMarkup,
+    ],
+    tolerant_union(TypeAdapter(_KnownMarkupElement), UnknownMarkup, "markup"),
+]
+"""Разметка: известные типы — discriminated union по ``type``, прочие — ``UnknownMarkup``."""

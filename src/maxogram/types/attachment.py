@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from typing import Annotated, Literal, Union
 
-from pydantic import Field
+from pydantic import Field, TypeAdapter
 
+from maxogram.types._tolerant import tolerant_union
 from maxogram.types.base import MaxObject
 from maxogram.types.keyboard import (
     InlineKeyboardAttachmentPayload,
@@ -183,7 +184,17 @@ class LocationAttachment(MaxObject):
     longitude: float
 
 
-Attachment = Annotated[
+class UnknownAttachment(MaxObject):
+    """Вложение неизвестного библиотеке типа.
+
+    Сохраняет ``type`` и сырые поля (доступны через ``model_extra``): новый тип вложения
+    от Max не роняет сообщение целиком.
+    """
+
+    type: str
+
+
+_KnownAttachment = Annotated[
     Union[
         PhotoAttachment,
         VideoAttachment,
@@ -197,6 +208,23 @@ Attachment = Annotated[
     ],
     Field(discriminator="type"),
 ]
+
+Attachment = Annotated[
+    Union[
+        PhotoAttachment,
+        VideoAttachment,
+        AudioAttachment,
+        FileAttachment,
+        StickerAttachment,
+        ContactAttachment,
+        InlineKeyboardAttachment,
+        ShareAttachment,
+        LocationAttachment,
+        UnknownAttachment,
+    ],
+    tolerant_union(TypeAdapter(_KnownAttachment), UnknownAttachment, "attachment"),
+]
+"""Вложение: известные типы — discriminated union по ``type``, прочие — ``UnknownAttachment``."""
 
 
 # ---------------------------------------------------------------------------

@@ -29,6 +29,7 @@ from maxogram.types.attachment import (
     StickerAttachmentPayload,
     StickerAttachmentRequest,
     StickerAttachmentRequestPayload,
+    UnknownAttachment,
     UploadedInfo,
     VideoAttachment,
     VideoAttachmentDetails,
@@ -48,6 +49,7 @@ from maxogram.types.button import (
     OpenAppButton,
     RequestContactButton,
     RequestGeoLocationButton,
+    UnknownButton,
 )
 from maxogram.types.callback import Callback, CallbackAnswer
 from maxogram.types.chat import (
@@ -86,6 +88,7 @@ from maxogram.types.markup import (
     StrikethroughMarkup,
     StrongMarkup,
     UnderlineMarkup,
+    UnknownMarkup,
     UserMentionMarkup,
 )
 from maxogram.types.message import (
@@ -205,6 +208,7 @@ __all__ = [
     "StrikethroughMarkup",
     "StrongMarkup",
     "UnderlineMarkup",
+    "UnknownMarkup",
     "UserMentionMarkup",
     # button
     "Button",
@@ -216,6 +220,7 @@ __all__ = [
     "OpenAppButton",
     "RequestContactButton",
     "RequestGeoLocationButton",
+    "UnknownButton",
     # keyboard
     "InlineKeyboardAttachmentPayload",
     "InlineKeyboardAttachmentRequest",
@@ -249,6 +254,7 @@ __all__ = [
     "StickerAttachmentPayload",
     "StickerAttachmentRequest",
     "StickerAttachmentRequestPayload",
+    "UnknownAttachment",
     "UploadedInfo",
     "VideoAttachment",
     "VideoAttachmentDetails",

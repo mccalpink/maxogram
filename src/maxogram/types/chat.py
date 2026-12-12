@@ -42,7 +42,8 @@ class ChatMember(UserWithPhoto):
     is_owner: bool
     is_admin: bool
     join_time: int
-    permissions: list[ChatAdminPermission] | None = None
+    permissions: list[ChatAdminPermission | str] | None = None
+    """Права; неизвестное значение (новое право в API) остаётся строкой."""
     alias: str | None = None
     """Псевдоним участника в чате, если он администратор."""
 
@@ -76,7 +77,8 @@ class ChatAdmin(MaxObject):
     """Администратор чата с правами."""
 
     user_id: int
-    permissions: list[ChatAdminPermission]
+    permissions: list[ChatAdminPermission | str]
+    """Права; неизвестное значение (новое право в API) остаётся строкой."""
     alias: str | None = None
     """Псевдоним администратора в чате."""
 
