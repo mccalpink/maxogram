@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from maxogram.methods.callback import AnswerOnCallback, Construct
 from maxogram.types.constructor import ConstructedMessageBody
 from maxogram.types.keyboard import Keyboard
@@ -16,7 +18,7 @@ class TestAnswerOnCallback:
         assert AnswerOnCallback.__api_path__ == "/answers"
         assert AnswerOnCallback.__http_method__ == "POST"
         assert AnswerOnCallback.__returning__ is SimpleQueryResult
-        assert AnswerOnCallback.__query_params__ == {"callback_id"}
+        assert AnswerOnCallback.__query_params__ == {"callback_id", "disable_link_preview"}
         assert AnswerOnCallback.__path_params__ == {}
 
     def test_create_minimal(self) -> None:
@@ -25,6 +27,16 @@ class TestAnswerOnCallback:
         assert m.callback_id == "cb-123"
         assert m.message is None
         assert m.notification is None
+        assert m.disable_link_preview is None
+
+    def test_disable_link_preview_in_query(self) -> None:
+        """Given disable_link_preview=True, Then поле в query, а не в теле."""
+        m = AnswerOnCallback(callback_id="c", disable_link_preview=True)
+        assert m.disable_link_preview is True
+        assert "disable_link_preview" in m.__query_params__
+        body = m.model_dump(exclude=m.__query_params__, exclude_none=True)
+        assert "disable_link_preview" not in body
+        assert "callback_id" not in body
 
     def test_create_with_notification(self) -> None:
         """Ответ с текстовым уведомлением."""
@@ -57,6 +69,17 @@ class TestAnswerOnCallback:
         assert body == {}
 
 
+class TestConstructDeprecated:
+    """Construct устарел: нет в API v0.0.34."""
+
+    def test_warns_on_create(self) -> None:
+        """Given Construct, When создаём, Then DeprecationWarning на код пользователя."""
+        with pytest.warns(DeprecationWarning, match="0.0.34") as rec:
+            Construct(session_id="s")
+        assert rec[0].filename == __file__
+
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
 class TestConstruct:
     """Тесты POST /answers/constructor — ответ конструктора."""
 

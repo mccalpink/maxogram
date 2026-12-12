@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import warnings
+
+import pytest
+
 from maxogram.enums import MessageLinkType, TextFormat
 from maxogram.methods.message import (
     DeleteMessage,
@@ -156,6 +160,8 @@ class TestGetMessages:
             "message_ids",
             "from_",
             "to",
+            "before",
+            "after",
             "count",
         }
         assert GetMessages.__path_params__ == {}
@@ -167,18 +173,50 @@ class TestGetMessages:
         assert m.message_ids is None
         assert m.from_ is None
         assert m.to is None
+        assert m.before is None
+        assert m.after is None
         assert m.count is None
+
+    def test_before_after_in_query(self) -> None:
+        """Given before/after, When создаём метод, Then оба в query и без предупреждений."""
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            m = GetMessages(chat_id=1, before=100, after=50)
+        assert m.before == 100
+        assert m.after == 50
+        assert {"before", "after"} <= m.__query_params__
+        body = m.model_dump(exclude=m.__query_params__, exclude_none=True)
+        assert body == {}
+
+    def test_deprecated_from_to_warn(self) -> None:
+        """Given from_/to, When создаём метод, Then DeprecationWarning, значения прежние."""
+        with pytest.warns(DeprecationWarning, match="after") as rec:
+            m = GetMessages(from_=1000)
+        assert m.from_ == 1000
+        # stacklevel указывает на код пользователя (этот файл)
+        assert rec[0].filename == __file__
+        with pytest.warns(DeprecationWarning, match="before"):
+            m = GetMessages(to=2000)
+        assert m.to == 2000
+
+    def test_deprecated_from_by_alias_warns(self) -> None:
+        """Given alias 'from', When создаём метод, Then DeprecationWarning."""
+        with pytest.warns(DeprecationWarning):
+            m = GetMessages(**{"from": 5})  # type: ignore[arg-type]
+        assert m.from_ == 5
 
     def test_create_with_from(self) -> None:
         """Поле from_ (зарезервированное слово Python)."""
-        m = GetMessages(from_=1000, to=2000, count=50)
+        with pytest.warns(DeprecationWarning):
+            m = GetMessages(from_=1000, to=2000, count=50)
         assert m.from_ == 1000
         assert m.to == 2000
         assert m.count == 50
 
     def test_from_alias_dump(self) -> None:
         """model_dump(by_alias=True) даёт ключ 'from', а не 'from_'."""
-        m = GetMessages(from_=1000)
+        with pytest.warns(DeprecationWarning):
+            m = GetMessages(from_=1000)
         data = m.model_dump(by_alias=True)
         assert "from" in data
         assert "from_" not in data
@@ -186,12 +224,13 @@ class TestGetMessages:
 
     def test_from_alias_populate(self) -> None:
         """Можно создать через alias: GetMessages(**{'from': 1000})."""
-        m = GetMessages(**{"from": 1000})  # type: ignore[arg-type]
+        with pytest.warns(DeprecationWarning):
+            m = GetMessages(**{"from": 1000})  # type: ignore[arg-type]
         assert m.from_ == 1000
 
     def test_body_empty(self) -> None:
         """GET — все поля в query, body пуст."""
-        m = GetMessages(chat_id=1, from_=100, to=200, count=10)
+        m = GetMessages(chat_id=1, before=200, after=100, count=10)
         exclude = m.__query_params__ | set(m.__path_params__)
         body = m.model_dump(exclude=exclude, exclude_none=True)
         assert body == {}
