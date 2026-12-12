@@ -21,25 +21,28 @@ User Code (handlers, filters, middleware)
 ### Types (модели данных)
 
 Pydantic v2 модели для всех сущностей Max Bot API: `Message`, `Chat`, `User`, `Update`, `Attachment`, `Keyboard` и др.
-96 классов с валидацией, сериализацией и discriminated unions для полиморфных типов (Update, Attachment).
+Модели Max Bot API v0.0.34 (в т. ч. комментарии к постам канала, видео с превью, кнопки `message`/`open_app`/`clipboard`) с валидацией, сериализацией и discriminated unions для полиморфных типов (Update, Attachment, Button, Markup). Пачка обновлений разбирается устойчиво: неизвестный `update_type` пропускается (warning), битое событие — лог (error), `marker` сохраняется.
 
 Базовый класс `MaxObject` обеспечивает привязку к `Bot` — модели получают доступ к API через `set_bot()`.
 
 ### Methods (API-методы)
 
 `MaxMethod[T]` — generic базовый класс для API-запросов. Каждый метод знает свой HTTP verb, path и тип ответа.
-30 методов покрывают все endpoints Max Bot API: messages, chats, members, callbacks, subscriptions, uploads, updates.
+Методы покрывают endpoints Max Bot API v0.0.34: bot, chats, members, messages, comments, callbacks, subscriptions, uploads, video, updates. Устаревшие методы (`GetChats`, `GetChatByLink`, `DeleteChat`, `EditMyInfo`, `Construct`, `GetMessages.from_/to`) работают, но выдают `DeprecationWarning`.
 
 ### Client (Bot + Session)
 
-- **Bot** — фасад: хранит token, предоставляет 30 shortcut-методов (`send_message`, `get_chat` и т.д.), делегирует HTTP в Session
+- **Bot** — фасад: хранит token, предоставляет shortcut-методы (`send_message`, `get_chat`, `send_comment` и т.д.), делегирует HTTP в Session
 - **BaseSession** (ABC) — контракт HTTP-транспорта
-- **AiohttpSession** — реализация на aiohttp: сериализация `MaxMethod`, HTTP-вызов, десериализация ответа, обработка ошибок
+- **AiohttpSession** — реализация на aiohttp: сериализация `MaxMethod`, HTTP-вызов, десериализация ответа, обработка ошибок. Ошибки: тело не JSON (например, 502 от прокси) — исключение по HTTP-статусу; у исключений есть `.code` и `.message`; HTTP 200 с `success: false` — результат, а не исключение
+
+Домен API — `platform-api2.max.ru`; его сертификат выдан Russian Trusted Sub CA (Минцифры), поэтому сессия по умолчанию доверяет системному хранилищу, certifi и вшитому корню Минцифры (свой контекст — `AiohttpSession(ssl_context=...)`). Подробности — в корневом [README](../README.md).
 
 ### Dispatcher + Router (маршрутизация)
 
-**Router** содержит 13 `MaxEventObserver` — по одному для каждого типа события Max API:
-`message_created`, `message_callback`, `message_edited`, `message_removed`, `bot_started`, `bot_added`, `bot_removed`, `user_added`, `user_removed`, `chat_title_changed`, `message_constructed`, `message_construction_request`, `message_chat_created`.
+**Router** содержит `MaxEventObserver` для каждого из 19 типов событий Max API v0.0.34:
+`message_created`, `message_callback`, `message_edited`, `message_removed`, `bot_started`, `bot_added`, `bot_removed`, `user_added`, `user_removed`, `chat_title_changed`, `comment_created`, `comment_edited`, `comment_removed`, `bot_stopped`, `dialog_cleared`, `dialog_removed`, `dialog_muted`, `dialog_unmuted`, `bot_admin_permissions_changed`.
+Хендлеры `message_created`/`message_edited`/`comment_created`/`comment_edited` получают `Message`, `message_callback` — `Callback`, остальные — соответствующий `*Update`. Observer'ы `message_constructed`, `message_construction_request`, `message_chat_created` **устарели** (этих событий нет в API v0.0.34) и оставлены только для совместимости. Подробнее — в [README dispatcher](../src/maxogram/dispatcher/README.md).
 
 Роутеры образуют дерево через `include_router()`. Событие проходит по дереву: сначала текущий роутер, затем sub_routers. Первый обработавший хендлер останавливает propagation.
 
@@ -135,8 +138,8 @@ GNU gettext / Babel:
 
 ### Webhook
 
-- `WebhookHandler` — aiohttp request handler: парсинг JSON -> `Update` -> `feed_update`
-- `WebhookManager` — lifecycle: запуск aiohttp server, подписка/отписка webhook, auto-resubscribe (Max отписывает через 8ч), graceful shutdown
+- `WebhookHandler` — aiohttp request handler: парсинг JSON -> `Update` -> `feed_update`; при заданном `secret` проверяет заголовок `X-Max-Bot-Api-Secret` (несовпадение — 401); битое известное событие — лог и ответ 200
+- `WebhookManager` — lifecycle: запуск aiohttp server, подписка/отписка webhook (`secret`, типы событий из `UpdateType`), auto-resubscribe (Max отписывает через 8ч), graceful shutdown. URL вебхука — только `https://` и порт 443 (иначе `ValueError`); неуспешная подписка при старте — `MaxAPIError`
 - `IPWhitelistMiddleware` — aiohttp middleware для проверки IP отправителя
 
 ### Polling
@@ -146,13 +149,13 @@ Graceful shutdown через signal handler (SIGINT, SIGTERM).
 
 ### Утилиты
 
-- `InlineKeyboardBuilder` — построитель inline-клавиатур с `adjust()` для раскладки по рядам
+- `InlineKeyboardBuilder` — построитель inline-клавиатур с `adjust()` для раскладки по рядам; кнопки callback, link, contact, geo, `message`, `open_app`, `clipboard` (кнопка `chat` и `intent` устарели)
 - `ChatActionSender` — периодическая отправка typing/uploading status (async context manager)
 - `MediaGroupBuilder` — сборка нескольких медиа-вложений для одного сообщения
-- `Text`, `Bold`, `Italic`, `Code` и др. — builder pattern для форматирования текста с markup
+- `Text`, `Bold`, `Italic`, `Code`, `Quote` и др. — builder pattern для форматирования текста с markup (`as_html`, `as_markdown`)
 - `ResumableUpload` / `ResumableInputFile` — chunked загрузка файлов до 4 GB с resume
 - `create_start_link`, `encode_payload`, `decode_payload` — deep linking
-- `validate_init_data`, `parse_init_data` — валидация WebApp initData (HMAC-SHA256)
+- `validate_init_data`, `parse_init_data` — валидация WebApp initData (HMAC-SHA256; повторяющиеся ключи — невалидная initData)
 
 ## Data flow
 

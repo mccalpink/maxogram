@@ -137,6 +137,8 @@ async def on_callback(
     )
 ```
 
+Кроме callback и ссылок, доступны кнопки `message_button(text)` (клиент отправит сообщение с текстом кнопки), `clipboard_button(text, payload=...)` (копирование в буфер) и `open_app_button(text, web_app=...)` (мини-приложение). Кнопка `chat` и параметр `intent` устарели: в API v0.0.34 их нет, явная передача даёт `DeprecationWarning`.
+
 ## FSM (конечные автоматы)
 
 Диалоговые сценарии с сохранением состояния. `StateFilter` автоматически фильтрует хендлеры по текущему состоянию:
@@ -249,27 +251,31 @@ manager = WebhookManager(
     dispatcher=dp,
     bot=bot,
     host="0.0.0.0",
-    port=8080,
+    port=8080,  # локальный порт; снаружи Max принимает только HTTPS на 443 (reverse proxy)
     path="/webhook",
+    secret=os.environ["WEBHOOK_SECRET"],  # Max пришлёт его в заголовке X-Max-Bot-Api-Secret
 )
 
-import asyncio
-asyncio.run(manager.start())
+# Публичный URL: только https://, порт 443 (иначе ValueError)
+manager.run("https://mybot.example.com/webhook")
 ```
 
 `WebhookManager` автоматически:
-- Подписывает webhook при старте
+- Подписывает webhook при старте (неуспешная подписка — `MaxAPIError`)
 - Переподписывается каждые 7.5 часов (Max отписывает через 8ч)
 - Отписывается и останавливает сервер при shutdown
 
-Для защиты от поддельных запросов используйте `IPWhitelistMiddleware`:
+Если задан `secret`, запросы без верного заголовка `X-Max-Bot-Api-Secret` отклоняются с 401 — это основная защита от поддельных запросов.
+
+Дополнительно можно ограничить IP отправителя через `IPWhitelistMiddleware` — это aiohttp middleware для собственного приложения (`web.Application(middlewares=[ip_mw.middleware()])` вместе с `WebhookHandler.register`):
 
 ```python
 from maxogram.webhook.security import IPWhitelistMiddleware
 
 ip_mw = IPWhitelistMiddleware.for_max()
-# Передайте в WebhookManager или добавьте в aiohttp app middleware
 ```
+
+Домен API (`platform-api2.max.ru`) использует сертификат Минцифры — библиотека доверяет ему из коробки; подробности и `ssl_context` для своего хранилища — в корневом [README](../README.md).
 
 ## Middleware
 
@@ -512,7 +518,7 @@ text, markup = node.render()
 await bot.send_message(chat_id=chat_id, text=text, markup=markup)
 ```
 
-Доступны: `Bold`, `Italic`, `Code`, `Pre`, `Underline`, `Strikethrough`, `Heading`, `Highlight`, `Link`, `UserMention`. Конвертеры: `as_html(node)`, `as_markdown(node)`.
+Доступны: `Bold`, `Italic`, `Code`, `Pre`, `Underline`, `Strikethrough`, `Heading`, `Highlight`, `Quote`, `Link`, `UserMention`. Конвертеры: `as_html(node)`, `as_markdown(node)` (в Max Markdown подчёркивание — `++текст++`, выделение — `^^текст^^`, цитата — `> текст`, упоминание — `[Имя](max://user/<id>)`).
 
 ### Deep Linking
 
