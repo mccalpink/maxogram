@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from typing import ClassVar
+import warnings
+from typing import Any, ClassVar
+
+from pydantic import Field
 
 from maxogram.enums import SenderAction
 from maxogram.methods.base import MaxMethod
@@ -11,7 +14,12 @@ from maxogram.types.misc import PhotoAttachmentRequestPayload, SimpleQueryResult
 
 
 class GetChats(MaxMethod["ChatList"]):
-    """GET /chats — Список чатов бота."""
+    """GET /chats — Список чатов бота.
+
+    Устарело: GET /chats не поддерживается API с июня 2026 (changelog Max Bot API).
+    Список чатов бота собирается из событий (``bot_added`` и т. п.). Создание метода
+    вызывает ``DeprecationWarning``; запрос остаётся прежним.
+    """
 
     __api_path__: ClassVar[str] = "/chats"
     __http_method__: ClassVar[str] = "GET"
@@ -20,6 +28,16 @@ class GetChats(MaxMethod["ChatList"]):
 
     count: int | None = None
     marker: int | None = None
+
+    def model_post_init(self, context: Any, /) -> None:
+        """Предупредить, что метод не поддерживается API."""
+        super().model_post_init(context)
+        warnings.warn(
+            "GetChats устарел: GET /chats не поддерживается Max Bot API с июня 2026; "
+            "список чатов собирайте из событий (bot_added и т. п.)",
+            DeprecationWarning,
+            stacklevel=2,
+        )
 
 
 class GetChat(MaxMethod["Chat"]):
@@ -34,7 +52,11 @@ class GetChat(MaxMethod["Chat"]):
 
 
 class GetChatByLink(MaxMethod["Chat"]):
-    """GET /chats/{chatLink} — Чат по публичной ссылке."""
+    """GET /chats/{chatLink} — Чат по публичной ссылке.
+
+    Устарело: метода нет в Max Bot API v0.0.34. Создание вызывает
+    ``DeprecationWarning``; запрос остаётся прежним.
+    """
 
     __api_path__: ClassVar[str] = "/chats/{chatLink}"
     __http_method__: ClassVar[str] = "GET"
@@ -43,9 +65,22 @@ class GetChatByLink(MaxMethod["Chat"]):
 
     chat_link: str
 
+    def model_post_init(self, context: Any, /) -> None:
+        """Предупредить, что метода нет в API."""
+        super().model_post_init(context)
+        warnings.warn(
+            "GetChatByLink устарел: метода нет в Max Bot API v0.0.34",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+
 
 class EditChat(MaxMethod["Chat"]):
-    """PATCH /chats/{chatId} — Редактирование чата."""
+    """PATCH /chats/{chatId} — Редактирование чата.
+
+    ``description`` — описание чата, до 16000 символов (с августа 2026); пустая строка
+    удаляет описание, ``None`` — поле не отправляется.
+    """
 
     __api_path__: ClassVar[str] = "/chats/{chatId}"
     __http_method__: ClassVar[str] = "PATCH"
@@ -55,12 +90,17 @@ class EditChat(MaxMethod["Chat"]):
     chat_id: int
     icon: PhotoAttachmentRequestPayload | None = None
     title: str | None = None
+    description: str | None = Field(default=None, max_length=16000)
     pin: str | None = None
     notify: bool | None = None
 
 
 class DeleteChat(MaxMethod["SimpleQueryResult"]):
-    """DELETE /chats/{chatId} — Удаление чата."""
+    """DELETE /chats/{chatId} — Удаление чата.
+
+    Устарело: метода нет в Max Bot API v0.0.34 (удалён и в официальных SDK). Создание
+    вызывает ``DeprecationWarning``; запрос остаётся прежним.
+    """
 
     __api_path__: ClassVar[str] = "/chats/{chatId}"
     __http_method__: ClassVar[str] = "DELETE"
@@ -68,6 +108,15 @@ class DeleteChat(MaxMethod["SimpleQueryResult"]):
     __path_params__: ClassVar[dict[str, str]] = {"chat_id": "chatId"}
 
     chat_id: int
+
+    def model_post_init(self, context: Any, /) -> None:
+        """Предупредить, что метода нет в API."""
+        super().model_post_init(context)
+        warnings.warn(
+            "DeleteChat устарел: метода нет в Max Bot API v0.0.34",
+            DeprecationWarning,
+            stacklevel=2,
+        )
 
 
 class SendAction(MaxMethod["SimpleQueryResult"]):

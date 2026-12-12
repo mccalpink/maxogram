@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import pytest
+from pydantic import ValidationError
+
 from maxogram.enums import SenderAction
 from maxogram.methods.chat import (
     DeleteChat,
@@ -20,6 +23,7 @@ from maxogram.types.misc import SimpleQueryResult
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
 class TestGetChats:
     """Тесты GET /chats — список чатов бота."""
 
@@ -85,6 +89,7 @@ class TestGetChat:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
 class TestGetChatByLink:
     """Тесты GET /chats/{chatLink} — чат по публичной ссылке."""
 
@@ -163,12 +168,41 @@ class TestEditChat:
     def test_path_mapping(self) -> None:
         assert EditChat.__path_params__["chat_id"] == "chatId"
 
+    def test_description_in_body(self) -> None:
+        """Given description, When сборка body, Then ключ description в теле."""
+        m = EditChat(chat_id=1, description="x")
+        exclude = m.__query_params__ | set(m.__path_params__)
+        body = m.model_dump(exclude=exclude, exclude_none=True)
+        assert body == {"description": "x"}
+
+    def test_description_absent_without_value(self) -> None:
+        """Given без description, When сборка body, Then ключа нет."""
+        m = EditChat(chat_id=1, title="t")
+        assert m.description is None
+        exclude = m.__query_params__ | set(m.__path_params__)
+        body = m.model_dump(exclude=exclude, exclude_none=True)
+        assert "description" not in body
+
+    def test_description_empty_string_kept(self) -> None:
+        """Пустая строка (удаление описания) не отбрасывается как None."""
+        m = EditChat(chat_id=1, description="")
+        exclude = m.__query_params__ | set(m.__path_params__)
+        body = m.model_dump(exclude=exclude, exclude_none=True)
+        assert body == {"description": ""}
+
+    def test_description_limit(self) -> None:
+        """16000 символов допустимо, 16001 — ошибка валидации."""
+        assert EditChat(chat_id=1, description="a" * 16000).description is not None
+        with pytest.raises(ValidationError):
+            EditChat(chat_id=1, description="a" * 16001)
+
 
 # ---------------------------------------------------------------------------
 # DeleteChat
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
 class TestDeleteChat:
     """Тесты DELETE /chats/{chatId} — удаление чата."""
 
@@ -262,3 +296,40 @@ class TestLeaveChat:
 
     def test_path_mapping(self) -> None:
         assert LeaveChat.__path_params__["chat_id"] == "chatId"
+
+
+# ---------------------------------------------------------------------------
+# Устаревшие методы
+# ---------------------------------------------------------------------------
+
+
+class TestDeprecatedMethods:
+    """Given устаревший метод, When создание, Then DeprecationWarning, запрос прежний."""
+
+    def test_get_chats_warns(self) -> None:
+        with pytest.warns(DeprecationWarning, match="июня 2026"):
+            m = GetChats(count=5)
+        assert m.__api_path__ == "/chats"
+        assert m.__http_method__ == "GET"
+        assert m.count == 5
+
+    def test_get_chat_by_link_warns(self) -> None:
+        with pytest.warns(DeprecationWarning, match="v0.0.34"):
+            m = GetChatByLink(chat_link="abc")
+        assert m.__api_path__ == "/chats/{chatLink}"
+        assert m.__http_method__ == "GET"
+        assert m.chat_link == "abc"
+
+    def test_delete_chat_warns(self) -> None:
+        with pytest.warns(DeprecationWarning, match="v0.0.34"):
+            m = DeleteChat(chat_id=7)
+        assert m.__api_path__ == "/chats/{chatId}"
+        assert m.__http_method__ == "DELETE"
+        assert m.chat_id == 7
+
+    def test_warning_points_to_caller(self) -> None:
+        """stacklevel указывает на код пользователя (этот файл), а не на chat.py."""
+        with pytest.warns(DeprecationWarning) as rec:
+            DeleteChat(chat_id=7)
+        assert rec[0].filename != "chat.py"
+        assert not rec[0].filename.endswith("methods/chat.py")
