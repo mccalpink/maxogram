@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import warnings
-from typing import Any, ClassVar
+from typing import ClassVar, Self
+
+from pydantic import model_validator
 
 from maxogram.methods.base import MaxMethod
 from maxogram.types.misc import GetSubscriptionsResult, SimpleQueryResult
@@ -38,15 +40,17 @@ class Subscribe(MaxMethod["SimpleQueryResult"]):
     version: str | None = None
     """Устарело: нет в схеме v0.0.34. Значение по-прежнему уходит в тело запроса."""
 
-    def model_post_init(self, context: Any, /) -> None:
+    @model_validator(mode="after")
+    def _warn_deprecated_version(self) -> Self:
         """Предупредить об устаревшем параметре ``version``."""
-        super().model_post_init(context)
+        # stacklevel=3: валидатор -> BaseModel.__init__ -> код пользователя
         if self.version is not None:
             warnings.warn(
                 "Параметр version метода Subscribe устарел: его нет в схеме Max Bot API v0.0.34",
                 DeprecationWarning,
-                stacklevel=2,
+                stacklevel=3,
             )
+        return self
 
 
 class Unsubscribe(MaxMethod["SimpleQueryResult"]):

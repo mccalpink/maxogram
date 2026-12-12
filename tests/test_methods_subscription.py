@@ -121,6 +121,13 @@ class TestSubscribe:
             m = Subscribe(url="https://example.com/webhook", version="x")
         assert _body(m) == {"url": "https://example.com/webhook", "version": "x"}
 
+    def test_version_warning_points_to_caller(self) -> None:
+        """Given version, When создание, Then одно предупреждение на файл теста."""
+        with pytest.warns(DeprecationWarning) as rec:
+            Subscribe(url="https://example.com/webhook", version="x")
+        assert len(rec) == 1
+        assert rec[0].filename == __file__
+
     def test_no_warning_without_version(self) -> None:
         """Given version=None, When создание, Then предупреждений нет."""
         with warnings.catch_warnings():
