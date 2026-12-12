@@ -34,7 +34,7 @@ from urllib.parse import urlparse
 import aiohttp
 
 from maxogram.enums import UploadType
-from maxogram.exceptions import MaxogramError
+from maxogram.exceptions import MaxAPIError, MaxogramError
 
 __all__ = [
     "BufferedInputFile",
@@ -85,6 +85,39 @@ def _extract_token(result: Any, upload_type: UploadType | None = None) -> str | 
     return None
 
 
+async def _read_upload_body(response: Any) -> Any:
+    """Прочитать тело ответа сервера загрузки как JSON; не JSON (например XML) → ``None``.
+
+    Сервер загрузки видео отвечает XML (``<retval>1</retval>``, фикстура официального
+    Go SDK), поэтому не-JSON тело — штатная ситуация, а не ошибка.
+    """
+    try:
+        return await response.json(content_type=None)
+    except (ValueError, aiohttp.ContentTypeError):
+        return None
+
+
+def _raise_for_upload_status(status: int, body: Any) -> None:
+    """Бросить :class:`MaxAPIError`, если сервер загрузки ответил не 2xx.
+
+    Args:
+        status: HTTP-статус ответа сервера загрузки.
+        body: Разобранное JSON-тело (или ``None``) — из него берутся детали ошибки.
+
+    Raises:
+        MaxAPIError: При статусе вне 200–299.
+    """
+    if 200 <= status < 300:
+        return
+    details = body if isinstance(body, dict) else {}
+    raise MaxAPIError(
+        status_code=status,
+        error=details.get("error"),
+        error_message=details.get("message") or f"Upload failed: HTTP {status}",
+        code=details.get("code"),
+    )
+
+
 async def _upload_bytes(
     bot: Any,
     data: bytes,
@@ -104,6 +137,7 @@ async def _upload_bytes(
         Upload token для использования в attachments.
 
     Raises:
+        MaxAPIError: Сервер загрузки ответил не 2xx.
         MaxogramError: Token не найден ни в ответе ``POST /uploads``,
             ни в ответе сервера загрузки.
     """
@@ -124,11 +158,9 @@ async def _upload_bytes(
     )
 
     async with session.post(upload_url, data=form) as response:
-        try:
-            result = await response.json(content_type=None)
-        except (ValueError, aiohttp.ContentTypeError):
-            # Тело не JSON: допустимо, если token уже пришёл в ответе POST /uploads
-            result = None
+        # Тело не JSON: допустимо, если token уже пришёл в ответе POST /uploads
+        result = await _read_upload_body(response)
+        _raise_for_upload_status(response.status, result)
 
     response_token = _extract_token(result, upload_type)
     if upload_type in _ENDPOINT_TOKEN_TYPES:
