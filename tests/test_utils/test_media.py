@@ -462,6 +462,44 @@ class TestUploadTokenSource:
         f = BufferedInputFile(b"data", filename=filename)
         assert await f.upload(bot) == "uploaded_token_123"
 
+    async def test_image_token_from_photos(self) -> None:
+        """Given ответ загрузки image ``{"photos": {id: {token}}}``; Then token из photos."""
+        bot = _make_bot(response_json={"photos": {"abc": {"token": "t1"}}})
+        f = BufferedInputFile(b"data", filename="photo.jpg")
+        assert await f.upload(bot) == "t1"
+
+    async def test_image_photos_preferred_over_top_level_token(self) -> None:
+        """Given и photos, и верхнеуровневый token; Then приоритет у photos."""
+        bot = _make_bot(response_json={"photos": {"abc": {"token": "t1"}}, "token": "t2"})
+        f = BufferedInputFile(b"data", filename="photo.jpg")
+        assert await f.upload(bot) == "t1"
+
+    async def test_image_top_level_token_fallback(self) -> None:
+        """Given ответ image ``{"token": "t2"}`` без photos; Then token верхнего уровня."""
+        bot = _make_bot(response_json={"token": "t2"})
+        f = BufferedInputFile(b"data", filename="photo.jpg")
+        assert await f.upload(bot) == "t2"
+
+    async def test_image_empty_photos_uses_endpoint_token(self) -> None:
+        """Given ``{"photos": {}}`` и endpoint.token; Then token из endpoint."""
+        bot = _make_bot(endpoint_token="endpoint_tok", response_json={"photos": {}})
+        f = BufferedInputFile(b"data", filename="photo.jpg")
+        assert await f.upload(bot) == "endpoint_tok"
+
+    async def test_image_empty_photos_no_token(self) -> None:
+        """Given ``{"photos": {}}`` без других источников; Then MaxogramError."""
+        bot = _make_bot(endpoint_token=None, response_json={"photos": {}})
+        f = BufferedInputFile(b"data", filename="photo.jpg")
+        with pytest.raises(MaxogramError, match="token"):
+            await f.upload(bot)
+
+    async def test_file_ignores_photos(self) -> None:
+        """Given тип file и ответ только с photos; Then photos не используется."""
+        bot = _make_bot(endpoint_token=None, response_json={"photos": {"abc": {"token": "t1"}}})
+        f = BufferedInputFile(b"data", filename="doc.pdf")
+        with pytest.raises(MaxogramError, match="token"):
+            await f.upload(bot)
+
     async def test_non_dict_response_without_endpoint_token(self) -> None:
         """Given ответ загрузки не объект и нет endpoint.token; Then MaxogramError."""
         bot = _make_bot(response_json=["x"])

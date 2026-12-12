@@ -63,12 +63,25 @@ def _detect_upload_type(filename: str) -> UploadType:
     return _EXTENSION_MAP.get(ext, UploadType.FILE)
 
 
-def _extract_token(result: Any) -> str | None:
-    """Достать token из ответа сервера загрузки (``None``, если его там нет)."""
-    if isinstance(result, dict):
-        token = result.get("token")
-        if isinstance(token, str) and token:
-            return token
+def _extract_token(result: Any, upload_type: UploadType | None = None) -> str | None:
+    """Достать token из ответа сервера загрузки (``None``, если его там нет).
+
+    Для image сервер возвращает ``{"photos": {"<id>": {"token": "..."}}}`` — берётся
+    первый токен (как в официальном Go SDK: max-bot-api-client-go, ``upload.go``,
+    ``UploadImage``). Запасной источник и для остальных типов — верхнеуровневый ``token``.
+    """
+    if not isinstance(result, dict):
+        return None
+    if upload_type is UploadType.IMAGE:
+        photos = result.get("photos")
+        if isinstance(photos, dict):
+            for photo in photos.values():
+                photo_token = photo.get("token") if isinstance(photo, dict) else None
+                if isinstance(photo_token, str) and photo_token:
+                    return photo_token
+    token = result.get("token")
+    if isinstance(token, str) and token:
+        return token
     return None
 
 
@@ -84,7 +97,8 @@ async def _upload_bytes(
     Шаг 2: ``POST <url>`` multipart → файл загружен (и token для image/file).
 
     Для video/audio token берётся из ``UploadEndpoint.token``, запасной источник —
-    ответ сервера загрузки; для image/file — наоборот.
+    ответ сервера загрузки; для image/file — наоборот. Для image токен в ответе сервера
+    загрузки лежит в ``photos[*].token`` (запасной вариант — верхнеуровневый ``token``).
 
     Returns:
         Upload token для использования в attachments.
@@ -116,7 +130,7 @@ async def _upload_bytes(
             # Тело не JSON: допустимо, если token уже пришёл в ответе POST /uploads
             result = None
 
-    response_token = _extract_token(result)
+    response_token = _extract_token(result, upload_type)
     if upload_type in _ENDPOINT_TOKEN_TYPES:
         token = endpoint_token or response_token
     else:
