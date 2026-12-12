@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from typing import ClassVar
+import warnings
+from typing import Any, ClassVar
 
 from maxogram.methods.base import MaxMethod
 from maxogram.types.misc import PhotoAttachmentRequestPayload
-from maxogram.types.user import BotCommand, BotInfo
+from maxogram.types.user import BotCommand, BotCommandsInfo, BotInfo
 
 
 class GetMyInfo(MaxMethod["BotInfo"]):
@@ -17,8 +18,27 @@ class GetMyInfo(MaxMethod["BotInfo"]):
     __returning__: ClassVar[type] = BotInfo
 
 
+class EditMyCommands(MaxMethod["BotCommandsInfo"]):
+    """PATCH /me/commands — Редактирование команд бота.
+
+    Передаётся полный список команд (не более 32): он заменяет текущий.
+    Пустой список сбрасывает команды бота.
+    """
+
+    __api_path__: ClassVar[str] = "/me/commands"
+    __http_method__: ClassVar[str] = "PATCH"
+    __returning__: ClassVar[type] = BotCommandsInfo
+
+    commands: list[BotCommand]
+
+
 class EditMyInfo(MaxMethod["BotInfo"]):
-    """PATCH /me — Редактирование информации о боте."""
+    """PATCH /me — Редактирование информации о боте.
+
+    Устарело: операция удалена из API в июле 2026, вместо неё появился
+    PATCH /me/commands — используйте EditMyCommands. Поведение сохранено,
+    но сервер может отклонить запрос.
+    """
 
     __api_path__: ClassVar[str] = "/me"
     __http_method__: ClassVar[str] = "PATCH"
@@ -28,3 +48,11 @@ class EditMyInfo(MaxMethod["BotInfo"]):
     description: str | None = None
     commands: list[BotCommand] | None = None
     photo: PhotoAttachmentRequestPayload | None = None
+
+    def __init__(self, **data: Any) -> None:
+        warnings.warn(
+            "EditMyInfo устарел: PATCH /me удалён из API в июле 2026, используйте EditMyCommands",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        super().__init__(**data)
