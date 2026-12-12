@@ -2,8 +2,74 @@
 
 from __future__ import annotations
 
-from maxogram.methods.bot import EditMyInfo, GetMyInfo
-from maxogram.types.user import BotCommand, BotInfo
+import warnings
+from typing import Any
+
+import pytest
+
+from maxogram.methods.bot import EditMyCommands, EditMyInfo, GetMyInfo
+from maxogram.types.user import BotCommand, BotCommandsInfo, BotInfo
+
+
+def _body(m: Any) -> dict[str, Any]:
+    """Тело запроса так, как его собирает сессия."""
+    exclude = m.__query_params__ | set(m.__path_params__)
+    return m.model_dump(exclude=exclude, exclude_none=True)
+
+
+@pytest.fixture(autouse=True)
+def _ignore_edit_my_info_deprecation() -> Any:
+    """Тесты старого поведения EditMyInfo не должны падать из-за предупреждения."""
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", category=DeprecationWarning, module=__name__)
+        yield
+
+
+class TestEditMyCommands:
+    """Тесты PATCH /me/commands — редактирование команд бота.
+
+    Given: список команд; When: создаём метод; Then: путь, метод, тело и тип ответа по схеме.
+    """
+
+    def test_metadata(self) -> None:
+        assert EditMyCommands.__api_path__ == "/me/commands"
+        assert EditMyCommands.__http_method__ == "PATCH"
+        assert EditMyCommands.__returning__ is BotCommandsInfo
+        assert EditMyCommands.__query_params__ == set()
+        assert EditMyCommands.__path_params__ == {}
+
+    def test_body(self) -> None:
+        m = EditMyCommands(
+            commands=[
+                BotCommand(name="start", description="Начать"),
+                BotCommand(name="help", description="Помощь"),
+            ]
+        )
+        assert _body(m) == {
+            "commands": [
+                {"name": "start", "description": "Начать"},
+                {"name": "help", "description": "Помощь"},
+            ]
+        }
+
+    def test_body_from_dicts(self) -> None:
+        """Команды можно передать словарями — они валидируются в BotCommand."""
+        m = EditMyCommands(commands=[{"name": "start", "description": "Начать"}])  # type: ignore[list-item]
+        assert isinstance(m.commands[0], BotCommand)
+        assert _body(m) == {"commands": [{"name": "start", "description": "Начать"}]}
+
+    def test_empty_list_resets_commands(self) -> None:
+        """Пустой список остаётся в теле (сброс команд), exclude_none его не убирает."""
+        assert _body(EditMyCommands(commands=[])) == {"commands": []}
+
+    def test_commands_required(self) -> None:
+        with pytest.raises(ValueError):
+            EditMyCommands()  # type: ignore[call-arg]
+
+    def test_no_deprecation_warning(self) -> None:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            EditMyCommands(commands=[BotCommand(name="start")])
 
 
 class TestGetMyInfo:
@@ -97,3 +163,18 @@ class TestEditMyInfo:
         assert len(body["commands"]) == 1
         assert body["commands"][0]["name"] == "start"
         assert body["commands"][0]["description"] == "Начать"
+
+    def test_deprecation_warning(self) -> None:
+        """Создание EditMyInfo предупреждает; stacklevel указывает на этот файл."""
+        with pytest.warns(DeprecationWarning, match="EditMyCommands") as rec:
+            m = EditMyInfo(name="Bot")
+        assert rec[0].filename == __file__
+        # Запрос прежний
+        assert m.__api_path__ == "/me"
+        assert m.__http_method__ == "PATCH"
+        assert _body(m) == {"name": "Bot"}
+
+    def test_docstring_mentions_removal(self) -> None:
+        assert EditMyInfo.__doc__ is not None
+        assert "июле 2026" in EditMyInfo.__doc__
+        assert "EditMyCommands" in EditMyInfo.__doc__
