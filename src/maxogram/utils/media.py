@@ -2,8 +2,20 @@
 
 Двухэтапная загрузка:
 1. ``bot.get_upload_url(type_)`` → получить URL для загрузки
-2. ``POST <upload_url>`` multipart/form-data → получить token
+   (для video/audio token приходит сразу в этом ответе — ``UploadEndpoint.token``)
+2. ``POST <upload_url>`` multipart/form-data → загрузить файл
+   (для image/file token — в ответе сервера загрузки)
 3. Использовать token в attachments при отправке сообщения
+
+Форматы и ограничения по докам ``POST /uploads`` (проверяет сервер, не библиотека):
+
+- image — JPG, JPEG, PNG, GIF, TIFF, BMP, HEIC; до 50 МБ И не более 7680x7680 px;
+- video — MP4, MOV, MKV, WEBM; до 250 МБ;
+- audio — MP3, WAV, M4A и другие; до 256 МБ И не длиннее 60 минут;
+- file — TXT, DOC, PDF и другие распространённые форматы; до 4 ГБ.
+
+Один ``url`` — один файл. Сразу после загрузки отправка сообщения может вернуть
+``attachment.not.ready`` — файл ещё обрабатывается, нужна повторная попытка.
 
 Классы:
 - :class:`BufferedInputFile` — из bytes в памяти
@@ -22,6 +34,7 @@ from urllib.parse import urlparse
 import aiohttp
 
 from maxogram.enums import UploadType
+from maxogram.exceptions import MaxogramError
 
 __all__ = [
     "BufferedInputFile",
@@ -31,20 +44,32 @@ __all__ = [
     "URLInputFile",
 ]
 
-# Маппинг расширений → UploadType
+# Маппинг расширений → UploadType (по докам POST /uploads; остальное — FILE)
 _EXTENSION_MAP: dict[str, UploadType] = {}
-for _ext in (".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".tiff", ".svg"):
+for _ext in (".jpg", ".jpeg", ".png", ".gif", ".tiff", ".tif", ".bmp", ".heic"):
     _EXTENSION_MAP[_ext] = UploadType.IMAGE
-for _ext in (".mp4", ".avi", ".mov", ".mkv", ".webm", ".flv", ".wmv"):
+for _ext in (".mp4", ".mov", ".mkv", ".webm"):
     _EXTENSION_MAP[_ext] = UploadType.VIDEO
-for _ext in (".mp3", ".ogg", ".wav", ".flac", ".aac", ".wma", ".m4a"):
+for _ext in (".mp3", ".wav", ".m4a", ".ogg", ".flac", ".aac", ".wma"):
     _EXTENSION_MAP[_ext] = UploadType.AUDIO
+
+# Типы, для которых token выдаётся сразу в ответе POST /uploads
+_ENDPOINT_TOKEN_TYPES = frozenset({UploadType.VIDEO, UploadType.AUDIO})
 
 
 def _detect_upload_type(filename: str) -> UploadType:
     """Определить UploadType по расширению файла."""
     ext = Path(filename).suffix.lower()
     return _EXTENSION_MAP.get(ext, UploadType.FILE)
+
+
+def _extract_token(result: Any) -> str | None:
+    """Достать token из ответа сервера загрузки (``None``, если его там нет)."""
+    if isinstance(result, dict):
+        token = result.get("token")
+        if isinstance(token, str) and token:
+            return token
+    return None
 
 
 async def _upload_bytes(
@@ -55,15 +80,23 @@ async def _upload_bytes(
 ) -> str:
     """Выполнить двухэтапную загрузку bytes в Max API.
 
-    Шаг 1: ``bot.get_upload_url(type_)`` → URL.
-    Шаг 2: ``POST <url>`` multipart → token.
+    Шаг 1: ``bot.get_upload_url(type_)`` → URL (и token для video/audio).
+    Шаг 2: ``POST <url>`` multipart → файл загружен (и token для image/file).
+
+    Для video/audio token берётся из ``UploadEndpoint.token``, запасной источник —
+    ответ сервера загрузки; для image/file — наоборот.
 
     Returns:
         Upload token для использования в attachments.
+
+    Raises:
+        MaxogramError: Token не найден ни в ответе ``POST /uploads``,
+            ни в ответе сервера загрузки.
     """
     # Шаг 1: получить URL для загрузки
     endpoint = await bot.get_upload_url(upload_type)
     upload_url: str = endpoint.url
+    endpoint_token: str | None = getattr(endpoint, "token", None) or None
 
     # Шаг 2: загрузить файл по URL
     session: aiohttp.ClientSession = await bot.session._get_session()
@@ -77,9 +110,24 @@ async def _upload_bytes(
     )
 
     async with session.post(upload_url, data=form) as response:
-        result = await response.json()
+        try:
+            result = await response.json(content_type=None)
+        except (ValueError, aiohttp.ContentTypeError):
+            # Тело не JSON: допустимо, если token уже пришёл в ответе POST /uploads
+            result = None
 
-    token: str = result["token"]
+    response_token = _extract_token(result)
+    if upload_type in _ENDPOINT_TOKEN_TYPES:
+        token = endpoint_token or response_token
+    else:
+        token = response_token or endpoint_token
+
+    if token is None:
+        msg = (
+            f"Upload token not found for {upload_type.value!r} file {filename!r}: "
+            "neither POST /uploads nor the upload server response contain it"
+        )
+        raise MaxogramError(msg)
     return token
 
 
