@@ -15,8 +15,6 @@ from maxogram.types.user import User
 
 logger = logging.getLogger(__name__)
 
-_MAX_ERROR_MESSAGE_LEN = 200
-
 
 def describe_validation_error(exc: ValidationError) -> str:
     """Кратко описать первую ошибку валидации как ``loc: msg`` — без входных значений."""
@@ -342,9 +340,9 @@ class GetUpdatesResult(MaxObject):
                     )
             except Exception as exc:  # одно событие не должно валить всю пачку
                 logger.error(
-                    "Update %r пропущен: ошибка разбора (%s: %s)",
+                    # Только тип исключения: текст может содержать данные пользователя.
+                    "Update %r пропущен: ошибка разбора (%s)",
                     update_type,
                     type(exc).__name__,
-                    str(exc)[:_MAX_ERROR_MESSAGE_LEN],
                 )
         return parsed
