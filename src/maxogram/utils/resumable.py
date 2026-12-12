@@ -20,8 +20,16 @@ from pathlib import Path
 from typing import Any
 
 from maxogram.enums import UploadType
-from maxogram.exceptions import MaxAPIError
-from maxogram.utils.media import MaxInputFile, _detect_upload_type, _upload_bytes
+from maxogram.exceptions import MaxogramError
+from maxogram.utils.media import (
+    _ENDPOINT_TOKEN_TYPES,
+    MaxInputFile,
+    _detect_upload_type,
+    _extract_token,
+    _raise_for_upload_status,
+    _read_upload_body,
+    _upload_bytes,
+)
 
 __all__ = [
     "DEFAULT_CHUNK_SIZE",
@@ -49,6 +57,10 @@ class ResumableUpload:
         total_size: Общий размер файла в байтах (> 0).
         chunk_size: Размер одного чанка в байтах (по умолчанию 5 MB).
         on_progress: Callback ``(sent_bytes, total_bytes) -> None``.
+        upload_type: Тип загрузки — определяет, откуда брать token.
+        endpoint_token: ``UploadEndpoint.token`` (ответ ``POST /uploads``);
+            для video/audio это основной источник token — сервер загрузки
+            отвечает XML (``<retval>1</retval>``) без token.
 
     Raises:
         ValueError: Если ``total_size <= 0`` или ``chunk_size <= 0``.
@@ -60,6 +72,8 @@ class ResumableUpload:
         total_size: int,
         chunk_size: int = DEFAULT_CHUNK_SIZE,
         on_progress: Any | None = None,
+        upload_type: UploadType = UploadType.FILE,
+        endpoint_token: str | None = None,
     ) -> None:
         if total_size <= 0:
             msg = f"total_size must be positive, got {total_size}"
@@ -72,6 +86,8 @@ class ResumableUpload:
         self._total_size = total_size
         self._chunk_size = chunk_size
         self._on_progress = on_progress
+        self._upload_type = upload_type
+        self._endpoint_token = endpoint_token
         self._bytes_sent = 0
 
     @property
@@ -112,7 +128,7 @@ class ResumableUpload:
         chunk: bytes,
         offset: int,
         end: int,
-    ) -> dict[str, Any]:
+    ) -> Any:
         """Отправить один чанк на upload_url.
 
         Args:
@@ -122,10 +138,10 @@ class ResumableUpload:
             end: Конечная позиция (exclusive) в файле.
 
         Returns:
-            JSON-ответ сервера.
+            Разобранный JSON-ответ сервера или ``None``, если тело не JSON (XML).
 
         Raises:
-            MaxAPIError: При HTTP-ошибке.
+            MaxAPIError: Если сервер ответил не 2xx.
         """
         headers = {
             "Content-Type": "application/octet-stream",
@@ -137,15 +153,8 @@ class ResumableUpload:
             data=chunk,
             headers=headers,
         ) as response:
-            result: dict[str, Any] = await response.json()
-            status = response.status
-
-            if status >= 400:
-                raise MaxAPIError(
-                    status_code=status,
-                    error=result.get("error"),
-                    error_message=result.get("message", f"Upload failed: HTTP {status}"),
-                )
+            result = await _read_upload_body(response)
+            _raise_for_upload_status(response.status, result)
 
         return result
 
@@ -160,15 +169,17 @@ class ResumableUpload:
             data: Полные данные файла.
 
         Returns:
-            Upload token (из ответа последнего чанка).
+            Upload token: для video/audio — ``UploadEndpoint.token`` (запасной
+            источник — ответ чанка), для image/file — из ответа последнего чанка.
 
         Raises:
-            MaxAPIError: При ошибке HTTP-запроса.
+            MaxAPIError: Сервер загрузки ответил не 2xx.
+            MaxogramError: Token не найден ни в ``POST /uploads``, ни в ответах чанков.
         """
         session: Any = await bot.session._get_session()
 
         offset = self._bytes_sent
-        token: str = ""
+        response_token: str | None = None
 
         while offset < self._total_size:
             end = min(offset + self._chunk_size, self._total_size)
@@ -182,10 +193,22 @@ class ResumableUpload:
             if self._on_progress is not None:
                 self._on_progress(self._bytes_sent, self._total_size)
 
-            # Последний чанк содержит token
-            if "token" in result:
-                token = result["token"]
+            # Последний чанк содержит token (если он вообще приходит в ответе)
+            chunk_token = _extract_token(result, self._upload_type)
+            if chunk_token is not None:
+                response_token = chunk_token
 
+        if self._upload_type in _ENDPOINT_TOKEN_TYPES:
+            token = self._endpoint_token or response_token
+        else:
+            token = response_token or self._endpoint_token
+
+        if token is None:
+            msg = (
+                f"Upload token not found for {self._upload_type.value!r} chunked upload: "
+                "neither POST /uploads nor the upload server response contain it"
+            )
+            raise MaxogramError(msg)
         return token
 
 
@@ -279,11 +302,14 @@ class ResumableInputFile(MaxInputFile):
         # Chunked upload
         endpoint = await bot.get_upload_url(self._upload_type)
         upload_url: str = endpoint.url
+        endpoint_token = getattr(endpoint, "token", None)
 
         ru = ResumableUpload(
             upload_url=upload_url,
             total_size=self._file_size,
             chunk_size=self._chunk_size,
             on_progress=self._on_progress,
+            upload_type=self._upload_type,
+            endpoint_token=endpoint_token if isinstance(endpoint_token, str) else None,
         )
         return await ru.upload(bot, data)
