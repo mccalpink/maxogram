@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import warnings
+
 import pytest
 
 from maxogram.enums import Intent
@@ -9,7 +11,10 @@ from maxogram.types.attachment import InlineKeyboardAttachmentRequestWrapper
 from maxogram.types.button import (
     CallbackButton,
     ChatButton,
+    ClipboardButton,
     LinkButton,
+    MessageButton,
+    OpenAppButton,
     RequestContactButton,
     RequestGeoLocationButton,
 )
@@ -31,12 +36,25 @@ class TestButtonCreation:
         assert isinstance(btn, CallbackButton)
         assert btn.text == "Нажми"
         assert btn.payload == "click"
-        assert btn.intent == Intent.DEFAULT
+        assert btn.intent is None
 
-    def test_callback_button_with_intent(self) -> None:
-        """CallbackButton с intent=POSITIVE."""
+    def test_callback_button_without_intent_no_warning_no_json_field(self) -> None:
+        """Given payload без intent, When сборка, Then нет предупреждений и intent не в JSON."""
         kb = InlineKeyboardBuilder()
-        kb.button(text="Да", payload="yes", intent=Intent.POSITIVE)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", DeprecationWarning)
+            kb.button(text="Да", payload="yes")
+        dumped = kb.as_attachment().model_dump(mode="json", by_alias=True, exclude_none=True)
+        button = dumped["payload"]["buttons"][0][0]
+        assert button == {"type": "callback", "text": "Да", "payload": "yes"}
+
+    def test_callback_button_with_intent_is_deprecated(self) -> None:
+        """Явный intent — DeprecationWarning (один, указывает на вызывающий код)."""
+        kb = InlineKeyboardBuilder()
+        with pytest.warns(DeprecationWarning, match="intent") as record:
+            kb.button(text="Да", payload="yes", intent=Intent.POSITIVE)
+        assert len(record) == 1
+        assert record[0].filename == __file__
         btn = kb.as_keyboard().buttons[0][0]
         assert isinstance(btn, CallbackButton)
         assert btn.intent == Intent.POSITIVE
@@ -67,17 +85,74 @@ class TestButtonCreation:
     def test_chat_button(self) -> None:
         """ChatButton из chat_title."""
         kb = InlineKeyboardBuilder()
-        kb.button(
-            text="Чат",
-            chat_title="Новый чат",
-            chat_description="Описание",
-            start_payload="start",
-        )
+        with pytest.warns(DeprecationWarning, match="chat") as record:
+            kb.button(
+                text="Чат",
+                chat_title="Новый чат",
+                chat_description="Описание",
+                start_payload="start",
+            )
+        assert len(record) == 1
+        assert record[0].filename == __file__
         btn = kb.as_keyboard().buttons[0][0]
         assert isinstance(btn, ChatButton)
         assert btn.chat_title == "Новый чат"
         assert btn.chat_description == "Описание"
         assert btn.start_payload == "start"
+
+    def test_message_button(self) -> None:
+        """message_button() создаёт MessageButton."""
+        kb = InlineKeyboardBuilder()
+        kb.message_button("Привет")
+        btn = kb.as_keyboard().buttons[0][0]
+        assert isinstance(btn, MessageButton)
+        assert btn.text == "Привет"
+
+    def test_open_app_button(self) -> None:
+        """open_app_button() создаёт OpenAppButton со всеми полями."""
+        kb = InlineKeyboardBuilder()
+        kb.open_app_button("Открыть", web_app="my_bot", payload="start-1", contact_id=42)
+        btn = kb.as_keyboard().buttons[0][0]
+        assert isinstance(btn, OpenAppButton)
+        assert btn.web_app == "my_bot"
+        assert btn.payload == "start-1"
+        assert btn.contact_id == 42
+
+    def test_open_app_button_minimal(self) -> None:
+        """open_app_button() с одним web_app: payload и contact_id — None."""
+        kb = InlineKeyboardBuilder()
+        kb.open_app_button("Открыть", web_app="my_bot")
+        btn = kb.as_keyboard().buttons[0][0]
+        assert isinstance(btn, OpenAppButton)
+        assert btn.payload is None
+        assert btn.contact_id is None
+
+    def test_clipboard_button(self) -> None:
+        """clipboard_button() создаёт ClipboardButton."""
+        kb = InlineKeyboardBuilder()
+        kb.clipboard_button("Копировать", payload="PROMO-2026")
+        btn = kb.as_keyboard().buttons[0][0]
+        assert isinstance(btn, ClipboardButton)
+        assert btn.payload == "PROMO-2026"
+
+    def test_new_buttons_serialization(self) -> None:
+        """Given три новые кнопки, When сериализация, Then JSON по схеме API."""
+        kb = (
+            InlineKeyboardBuilder()
+            .message_button("Привет")
+            .open_app_button("Открыть", web_app="my_bot", payload="p1")
+            .clipboard_button("Копировать", payload="abc")
+            .adjust(3)
+        )
+        dumped = kb.as_attachment().model_dump(mode="json", by_alias=True, exclude_none=True)
+        assert dumped["type"] == "inline_keyboard"
+        assert dumped["payload"]["buttons"] == [
+            [
+                {"type": "message", "text": "Привет"},
+                {"type": "open_app", "text": "Открыть", "web_app": "my_bot", "payload": "p1"},
+                {"type": "clipboard", "text": "Копировать", "payload": "abc"},
+            ]
+        ]
 
     def test_no_type_raises_error(self) -> None:
         """button() без payload и url вызывает ValueError."""
