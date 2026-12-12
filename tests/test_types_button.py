@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import warnings
+
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
@@ -34,8 +36,9 @@ class TestButtonDiscriminator:
         assert obj.intent is None
 
     def test_callback_with_intent(self) -> None:
-        """Given intent в ответе, When разбор, Then значение сохранено, есть предупреждение."""
-        with pytest.warns(DeprecationWarning):
+        """Given intent в ответе, When разбор, Then значение сохранено, без предупреждений."""
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
             obj = button_adapter.validate_python(
                 {"type": "callback", "text": "Delete", "payload": "del", "intent": "negative"}
             )
@@ -102,7 +105,9 @@ class TestButtonDiscriminator:
             button_adapter.validate_python({"type": "clipboard", "text": "Copy"})
 
     def test_chat(self) -> None:
-        with pytest.warns(DeprecationWarning):
+        """Given chat-кнопка в ответе, When разбор, Then без предупреждений."""
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
             obj = button_adapter.validate_python(
                 {
                     "type": "chat",
@@ -133,14 +138,28 @@ class TestDeprecations:
         dumped = CallbackButton(text="t", payload="p").model_dump(exclude_none=True)
         assert dumped == {"type": "callback", "text": "t", "payload": "p"}
 
-    def test_callback_intent_warns(self) -> None:
-        with pytest.warns(DeprecationWarning):
+    def test_callback_intent_model_validate_no_warning(self) -> None:
+        """Given входящий callback с intent, When model_validate, Then без предупреждений."""
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            btn = CallbackButton.model_validate(
+                {"type": "callback", "text": "t", "payload": "p", "intent": "default"}
+            )
+        assert btn.intent == "default"
+
+    def test_callback_intent_direct_creation_no_warning(self) -> None:
+        """Given intent, When прямое создание модели, Then без предупреждений (warn — билдер)."""
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
             btn = CallbackButton(text="t", payload="p", intent=Intent.POSITIVE)
         assert btn.intent == "positive"
 
-    def test_chat_button_warns(self) -> None:
-        with pytest.warns(DeprecationWarning):
+    def test_chat_button_no_warning(self) -> None:
+        """Given ChatButton, When создание и model_validate, Then без предупреждений."""
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
             ChatButton(text="Create")
+            ChatButton.model_validate({"type": "chat", "text": "Create", "chat_title": "x"})
 
 
 class TestNewButtonsSerialization:

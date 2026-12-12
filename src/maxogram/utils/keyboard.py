@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import warnings
-from contextlib import contextmanager
-from typing import TYPE_CHECKING
 
 from maxogram.enums import Intent
 from maxogram.types.attachment import InlineKeyboardAttachmentRequestWrapper
@@ -21,22 +19,7 @@ from maxogram.types.button import (
 )
 from maxogram.types.keyboard import InlineKeyboardAttachmentRequest
 
-if TYPE_CHECKING:
-    from collections.abc import Iterator
-
 __all__ = ["InlineKeyboardBuilder"]
-
-
-@contextmanager
-def _silence_model_deprecation() -> Iterator[None]:
-    """Подавить ``DeprecationWarning`` самой модели кнопки.
-
-    Билдер уже предупреждает сам (``stacklevel`` указывает на код пользователя),
-    поэтому предупреждение модели, указывающее внутрь Pydantic, было бы дублем.
-    """
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", DeprecationWarning)
-        yield
 
 
 class InlineKeyboardBuilder:
@@ -109,13 +92,12 @@ class InlineKeyboardBuilder:
                 DeprecationWarning,
                 stacklevel=2,
             )
-            with _silence_model_deprecation():
-                btn = ChatButton(
-                    text=text,
-                    chat_title=chat_title,
-                    chat_description=chat_description,
-                    start_payload=start_payload,
-                )
+            btn = ChatButton(
+                text=text,
+                chat_title=chat_title,
+                chat_description=chat_description,
+                start_payload=start_payload,
+            )
         elif payload is not None:
             if intent is None:
                 btn = CallbackButton(text=text, payload=payload)
@@ -126,8 +108,7 @@ class InlineKeyboardBuilder:
                     DeprecationWarning,
                     stacklevel=2,
                 )
-                with _silence_model_deprecation():
-                    btn = CallbackButton(text=text, payload=payload, intent=intent)
+                btn = CallbackButton(text=text, payload=payload, intent=intent)
         else:
             msg = (
                 "Не удалось определить тип кнопки. "
