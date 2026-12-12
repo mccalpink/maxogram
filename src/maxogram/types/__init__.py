@@ -31,20 +31,44 @@ from maxogram.types.attachment import (
     StickerAttachmentRequestPayload,
     UploadedInfo,
     VideoAttachment,
+    VideoAttachmentDetails,
     VideoAttachmentPayload,
     VideoAttachmentRequest,
+    VideoThumbnail,
+    VideoUrls,
 )
 from maxogram.types.base import MaxObject
 from maxogram.types.button import (
     Button,
     CallbackButton,
     ChatButton,
+    ClipboardButton,
     LinkButton,
+    MessageButton,
+    OpenAppButton,
     RequestContactButton,
     RequestGeoLocationButton,
 )
 from maxogram.types.callback import Callback, CallbackAnswer
-from maxogram.types.chat import Chat, ChatList, ChatMember, ChatMembersList, ChatPatch
+from maxogram.types.chat import (
+    Chat,
+    ChatAdmin,
+    ChatAdminsList,
+    ChatList,
+    ChatMember,
+    ChatMembersList,
+    ChatPatch,
+    FailedUserDetails,
+    ModifyMembersResult,
+)
+from maxogram.types.comment import (
+    CommentLinkedMessage,
+    CommentMessage,
+    CommentMessageBody,
+    CommentMessageList,
+    NewCommentBody,
+    SendCommentResult,
+)
 from maxogram.types.constructor import ConstructedMessageBody, ConstructorAnswer
 from maxogram.types.keyboard import (
     InlineKeyboardAttachmentPayload,
@@ -58,6 +82,7 @@ from maxogram.types.markup import (
     LinkMarkup,
     MarkupElement,
     MonospacedMarkup,
+    QuoteMarkup,
     StrikethroughMarkup,
     StrongMarkup,
     UnderlineMarkup,
@@ -89,9 +114,18 @@ from maxogram.types.misc import (
 from maxogram.types.subscription import Subscription, SubscriptionRequestBody
 from maxogram.types.update import (
     BotAddedUpdate,
+    BotAdminPermissionsChangedUpdate,
     BotRemovedUpdate,
     BotStartedUpdate,
+    BotStoppedUpdate,
     ChatTitleChangedUpdate,
+    CommentCreatedUpdate,
+    CommentEditedUpdate,
+    CommentRemovedUpdate,
+    DialogClearedUpdate,
+    DialogMutedUpdate,
+    DialogRemovedUpdate,
+    DialogUnmutedUpdate,
     GetUpdatesResult,
     MessageCallbackUpdate,
     MessageChatCreatedUpdate,
@@ -105,7 +139,15 @@ from maxogram.types.update import (
     UserRemovedUpdate,
 )
 from maxogram.types.upload import UploadedFileInfo, UploadEndpoint
-from maxogram.types.user import BotCommand, BotInfo, BotPatch, User, UserWithPhoto
+from maxogram.types.user import (
+    BotCommand,
+    BotCommandsInfo,
+    BotCommandsPatch,
+    BotInfo,
+    BotPatch,
+    User,
+    UserWithPhoto,
+)
 
 # Resolve forward references
 Chat.model_rebuild()
@@ -129,16 +171,29 @@ __all__ = [
     "UserIdsList",
     # user
     "BotCommand",
+    "BotCommandsInfo",
+    "BotCommandsPatch",
     "BotInfo",
     "BotPatch",
     "User",
     "UserWithPhoto",
     # chat
     "Chat",
+    "ChatAdmin",
+    "ChatAdminsList",
     "ChatList",
     "ChatMember",
     "ChatMembersList",
     "ChatPatch",
+    "FailedUserDetails",
+    "ModifyMembersResult",
+    # comment
+    "CommentLinkedMessage",
+    "CommentMessage",
+    "CommentMessageBody",
+    "CommentMessageList",
+    "NewCommentBody",
+    "SendCommentResult",
     # markup
     "EmphasizedMarkup",
     "HeadingMarkup",
@@ -146,6 +201,7 @@ __all__ = [
     "LinkMarkup",
     "MarkupElement",
     "MonospacedMarkup",
+    "QuoteMarkup",
     "StrikethroughMarkup",
     "StrongMarkup",
     "UnderlineMarkup",
@@ -154,7 +210,10 @@ __all__ = [
     "Button",
     "CallbackButton",
     "ChatButton",
+    "ClipboardButton",
     "LinkButton",
+    "MessageButton",
+    "OpenAppButton",
     "RequestContactButton",
     "RequestGeoLocationButton",
     # keyboard
@@ -192,8 +251,11 @@ __all__ = [
     "StickerAttachmentRequestPayload",
     "UploadedInfo",
     "VideoAttachment",
+    "VideoAttachmentDetails",
     "VideoAttachmentPayload",
     "VideoAttachmentRequest",
+    "VideoThumbnail",
+    "VideoUrls",
     # message
     "LinkedMessage",
     "Message",
@@ -209,9 +271,18 @@ __all__ = [
     "CallbackAnswer",
     # update
     "BotAddedUpdate",
+    "BotAdminPermissionsChangedUpdate",
     "BotRemovedUpdate",
     "BotStartedUpdate",
+    "BotStoppedUpdate",
     "ChatTitleChangedUpdate",
+    "CommentCreatedUpdate",
+    "CommentEditedUpdate",
+    "CommentRemovedUpdate",
+    "DialogClearedUpdate",
+    "DialogMutedUpdate",
+    "DialogRemovedUpdate",
+    "DialogUnmutedUpdate",
     "GetUpdatesResult",
     "MessageCallbackUpdate",
     "MessageChatCreatedUpdate",
