@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from maxogram.enums import UploadType
+from maxogram.exceptions import MaxogramError
 from maxogram.utils.media import (
     BufferedInputFile,
     FSInputFile,
@@ -24,19 +25,32 @@ from maxogram.utils.media import (
 # ---------------------------------------------------------------------------
 
 
-def _make_bot(upload_url: str = "https://upload.example.com/abc") -> Any:
-    """Создать mock бота с get_upload_url и session."""
+def _make_bot(
+    upload_url: str = "https://upload.example.com/abc",
+    *,
+    endpoint_token: str | None = None,
+    response_json: Any = None,
+) -> Any:
+    """Создать mock бота с get_upload_url и session.
+
+    Args:
+        endpoint_token: ``UploadEndpoint.token`` (ответ ``POST /uploads``).
+        response_json: JSON ответа сервера загрузки (по умолчанию — с token).
+    """
     bot = AsyncMock()
 
-    # get_upload_url возвращает объект с .url
+    # get_upload_url возвращает объект с .url и .token
     upload_endpoint = MagicMock()
     upload_endpoint.url = upload_url
+    upload_endpoint.token = endpoint_token
     bot.get_upload_url.return_value = upload_endpoint
 
     # session._get_session() возвращает aiohttp-like mock
     mock_response = AsyncMock()
     mock_response.status = 200
-    mock_response.json = AsyncMock(return_value={"token": "uploaded_token_123"})
+    if response_json is None:
+        response_json = {"token": "uploaded_token_123"}
+    mock_response.json = AsyncMock(return_value=response_json)
     mock_response.__aenter__ = AsyncMock(return_value=mock_response)
     mock_response.__aexit__ = AsyncMock(return_value=False)
 
@@ -298,14 +312,21 @@ class TestUploadTypeDetection:
             ("photo.png", UploadType.IMAGE),
             ("photo.gif", UploadType.IMAGE),
             ("photo.bmp", UploadType.IMAGE),
-            ("photo.webp", UploadType.IMAGE),
+            ("photo.tiff", UploadType.IMAGE),
+            ("photo.tif", UploadType.IMAGE),
+            ("photo.heic", UploadType.IMAGE),
+            ("PHOTO.HEIC", UploadType.IMAGE),
+            ("photo.webp", UploadType.FILE),
+            ("photo.svg", UploadType.FILE),
             ("video.mp4", UploadType.VIDEO),
-            ("video.avi", UploadType.VIDEO),
             ("video.mov", UploadType.VIDEO),
             ("video.mkv", UploadType.VIDEO),
+            ("video.webm", UploadType.VIDEO),
+            ("video.avi", UploadType.FILE),
             ("song.mp3", UploadType.AUDIO),
-            ("song.ogg", UploadType.AUDIO),
             ("song.wav", UploadType.AUDIO),
+            ("song.m4a", UploadType.AUDIO),
+            ("song.ogg", UploadType.AUDIO),
             ("song.flac", UploadType.AUDIO),
             ("document.pdf", UploadType.FILE),
             ("archive.zip", UploadType.FILE),
@@ -384,3 +405,66 @@ class TestUploadFlow:
 
         assert token == "existing_token_abc"
         bot.get_upload_url.assert_not_awaited()
+
+
+# ---------------------------------------------------------------------------
+# Источник token: POST /uploads (video/audio) и ответ сервера загрузки
+# ---------------------------------------------------------------------------
+
+
+class TestUploadTokenSource:
+    """Откуда берётся token вложения."""
+
+    @pytest.mark.parametrize(
+        ("filename", "upload_type"),
+        [("clip.mp4", UploadType.VIDEO), ("song.mp3", UploadType.AUDIO)],
+    )
+    async def test_video_audio_token_from_endpoint(
+        self, filename: str, upload_type: UploadType
+    ) -> None:
+        """Given endpoint.token и ответ загрузки без token; Then token из endpoint."""
+        bot = _make_bot(endpoint_token="endpoint_tok", response_json={"retval": "1"})
+        f = BufferedInputFile(b"data", filename=filename)
+        assert f.upload_type == upload_type
+        assert await f.upload(bot) == "endpoint_tok"
+
+    async def test_video_endpoint_token_preferred(self) -> None:
+        """Given token и в endpoint, и в ответе; Then для video берётся endpoint."""
+        bot = _make_bot(endpoint_token="endpoint_tok")
+        f = BufferedInputFile(b"data", filename="clip.mp4")
+        assert await f.upload(bot) == "endpoint_tok"
+
+    async def test_video_fallback_to_response_token(self) -> None:
+        """Given endpoint без token, ответ загрузки с token; Then token из ответа."""
+        bot = _make_bot(endpoint_token=None)
+        f = BufferedInputFile(b"data", filename="clip.mp4")
+        assert await f.upload(bot) == "uploaded_token_123"
+
+    async def test_video_endpoint_token_non_json_response(self) -> None:
+        """Given тело ответа загрузки не JSON, token в endpoint; Then token из endpoint."""
+        bot = _make_bot(endpoint_token="endpoint_tok")
+        bot.session._get_session.return_value.post.return_value.json.side_effect = ValueError
+        f = BufferedInputFile(b"data", filename="clip.mp4")
+        assert await f.upload(bot) == "endpoint_tok"
+
+    @pytest.mark.parametrize("filename", ["clip.mp4", "song.mp3", "photo.jpg", "doc.pdf"])
+    async def test_no_token_anywhere(self, filename: str) -> None:
+        """Given нет token ни в endpoint, ни в ответе; Then MaxogramError, не KeyError."""
+        bot = _make_bot(endpoint_token=None, response_json={"retval": "1"})
+        f = BufferedInputFile(b"data", filename=filename)
+        with pytest.raises(MaxogramError, match="token"):
+            await f.upload(bot)
+
+    @pytest.mark.parametrize("filename", ["photo.jpg", "doc.pdf", "photo.heic", "photo.webp"])
+    async def test_image_file_token_from_response(self, filename: str) -> None:
+        """Image/file: token из ответа сервера загрузки (как прежде)."""
+        bot = _make_bot(endpoint_token=None)
+        f = BufferedInputFile(b"data", filename=filename)
+        assert await f.upload(bot) == "uploaded_token_123"
+
+    async def test_non_dict_response_without_endpoint_token(self) -> None:
+        """Given ответ загрузки не объект и нет endpoint.token; Then MaxogramError."""
+        bot = _make_bot(response_json=["x"])
+        f = BufferedInputFile(b"data", filename="photo.jpg")
+        with pytest.raises(MaxogramError):
+            await f.upload(bot)
