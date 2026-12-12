@@ -11,7 +11,7 @@ from maxogram.dispatcher.event.event import EventObserver
 from maxogram.dispatcher.event.max import MaxEventObserver
 from maxogram.dispatcher.router import Router
 
-# Список всех 14 observers (13 Max API + error)
+# Список всех 23 observers (22 события Max API + error)
 MAX_EVENT_NAMES = [
     "message_created",
     "message_callback",
@@ -26,8 +26,20 @@ MAX_EVENT_NAMES = [
     "message_constructed",
     "message_construction_request",
     "message_chat_created",
+    "comment_created",
+    "comment_edited",
+    "comment_removed",
+    "bot_stopped",
+    "dialog_cleared",
+    "dialog_removed",
+    "dialog_muted",
+    "dialog_unmuted",
+    "bot_admin_permissions_changed",
     "error",
 ]
+
+# 9 новых событий API v0.0.34
+NEW_EVENT_NAMES = MAX_EVENT_NAMES[13:22]
 
 
 class TestRouterInit:
@@ -41,9 +53,9 @@ class TestRouterInit:
         router = Router()
         assert router.name == hex(id(router))
 
-    def test_has_14_observers(self) -> None:
+    def test_has_23_observers(self) -> None:
         router = Router()
-        assert len(router.observers) == 14
+        assert len(router.observers) == 23
         for name in MAX_EVENT_NAMES:
             assert name in router.observers
 
@@ -68,6 +80,8 @@ class TestRouterInit:
         assert router.observers["message_callback"] is router.message_callback
         assert router.observers["bot_started"] is router.bot_started
         assert router.observers["message_chat_created"] is router.message_chat_created
+        for name in NEW_EVENT_NAMES:
+            assert router.observers[name] is getattr(router, name)
 
     def test_has_startup_shutdown_observers(self) -> None:
         router = Router()
@@ -701,3 +715,33 @@ class TestPropagateEventOuterMiddleware:
         router.message_created.register(handler)
         result = await router.propagate_event("message_created", object())
         assert result == "no_mw"
+
+
+class TestNewEventsUsedUpdateTypes:
+    """Новые события попадают в список используемых типов (allowed_updates)."""
+
+    @pytest.mark.parametrize("event_name", NEW_EVENT_NAMES)
+    def test_new_event_in_used_types_when_handler_registered(self, event_name: str) -> None:
+        """Given хендлер на новом observer'е, When resolve, Then тип в списке."""
+        router = Router(name="root")
+
+        async def handler(event: object) -> None: ...
+
+        router.observers[event_name].register(handler)
+        assert router.resolve_used_update_types() == [event_name]
+
+    def test_new_event_in_sub_router(self) -> None:
+        """Given хендлер в подроутере, When resolve у корня, Then тип в списке."""
+        root = Router(name="root")
+        child = Router(name="child")
+        root.include_router(child)
+
+        async def handler(event: object) -> None: ...
+
+        child.bot_stopped.register(handler)
+        child.comment_created.register(handler)
+        assert root.resolve_used_update_types() == ["bot_stopped", "comment_created"]
+
+    def test_new_events_absent_without_handlers(self) -> None:
+        """Given нет хендлеров, Then новых типов в списке нет."""
+        assert Router(name="root").resolve_used_update_types() == []
