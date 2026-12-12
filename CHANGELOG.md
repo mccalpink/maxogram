@@ -13,7 +13,7 @@
 
 ### Added
 
-- **Новый домен и сертификат Минцифры** — `MaxAPIServer.base_url` по умолчанию `https://platform-api2.max.ru` (с 19.07.2026 запросы идут туда). `AiohttpSession` по умолчанию доверяет системному хранилищу, `certifi` и вшитому корню «Russian Trusted Root CA» (Минцифры); доверие действует только внутри сессии maxogram, глобальный `ssl` не меняется. Свой контекст: `AiohttpSession(ssl_context=...)` заменяет доверие целиком; другой хост — `AiohttpSession(api=MaxAPIServer(base_url=...))`
+- **Новый домен и сертификат Минцифры** — `MaxAPIServer.base_url` по умолчанию `https://platform-api2.max.ru` (с 19.07.2026 запросы идут туда). `AiohttpSession` по умолчанию доверяет системному хранилищу, `certifi` и вшитому корню «Russian Trusted Root CA» (Минцифры); доверие действует только внутри сессии maxogram, глобальный `ssl` не меняется, но корень Минцифры доверен для **всех** HTTPS-запросов этой сессии (API, загрузка файлов, скачивание по URL, в т. ч. `URLInputFile`), а не только для Max; кому нужно строже — свой `ssl_context`. Свой контекст: `AiohttpSession(ssl_context=...)` заменяет доверие целиком; другой хост — `AiohttpSession(api=MaxAPIServer(base_url=...))`
 - **Комментарии к постам каналов** — методы `GetComments`, `SendComment`, `EditComment`, `DeleteComment`, `GetComment`; типы `CommentMessage`, `CommentMessageBody`, `CommentMessageList`, `CommentLinkedMessage`, `NewCommentBody`, `SendCommentResult`; `Recipient.post_id`
 - **Команды бота** — метод `EditMyCommands` (`PATCH /me/commands`), типы `BotCommandsInfo`, `BotCommandsPatch`
 - **Видео** — метод `GetVideoAttachmentDetails` (`GET /videos/{videoToken}`), типы `VideoThumbnail`, `VideoUrls`, `VideoAttachmentDetails`; `AudioAttachment.transcription`
@@ -45,6 +45,10 @@
 - Ответ с ошибкой не в JSON (HTML от прокси, 502/503) — исключение по HTTP-статусу, а не `ClientDecodeError`
 - Webhook: битое событие известного типа — лог и ответ 200 (Max не ретраит и не отписывает бота)
 - Загрузка видео и аудио: `KeyError` из-за отсутствия `token` в ответе сервера загрузки
+- Загрузка картинок: токен берётся из `photos` ответа сервера загрузки (как в официальном Go SDK)
+- Long polling: одно событие с любой ошибкой разбора (не только `ValidationError`) пропускается и не валит всю пачку
+- Webhook: в логах нет данных пользователя (тела событий и их содержимого)
+- Предупреждения об устаревших методах и параметрах указывают на код пользователя (`stacklevel`), а не на внутренности библиотеки
 - initData мини-приложения с повторяющимися ключами считается невалидной (в доках каждый параметр ровно один раз)
 
 ### Deprecated
@@ -53,13 +57,13 @@
 
 - `GetChats` (с июня 2026 не поддерживается), `GetChatByLink`, `DeleteChat`, `EditMyInfo` (заменён `EditMyCommands`), `Construct` (`POST /answers/constructor`) и их shortcut'ы в `Bot`
 - `GetMessages.from_` / `to` — используйте `before` / `after`
-- `ChatButton` и кнопка `chat` в `InlineKeyboardBuilder` (в API её больше нет); явная передача `CallbackButton.intent`; `Subscribe.version`
+- кнопка `chat` в `InlineKeyboardBuilder` (в API её больше нет) и явная передача `intent` в билдере; `Subscribe.version`
 
 Только пометка в docstring:
 
-- `User.name`, `Message.constructor`, события `message_chat_created`, `message_construction_request`, `message_constructed` (нет в схеме с v0.0.33; разбор сохранён), `ContactAttachmentPayload.tam_info` (в схеме — `max_info`), `AttachmentType.PHOTO` (алиас `IMAGE`), `UploadedFileInfo` (алиас `UploadedInfo`), `Chat.chat_message_id`, `BotPatch`
+- `ChatButton` и `CallbackButton.intent` как модели (их разбирают из ответов API, поэтому сами модели не предупреждают; предупреждает билдер клавиатуры), `User.name`, `Message.constructor`, события `message_chat_created`, `message_construction_request`, `message_constructed` (нет в схеме с v0.0.33; разбор сохранён), `ContactAttachmentPayload.tam_info` (в схеме — `max_info`), `AttachmentType.PHOTO` (алиас `IMAGE`), `UploadedFileInfo` (алиас `UploadedInfo`), `Chat.chat_message_id`, `BotPatch`
 
-Не реализовано (см. PLAN): клиентский rate-limiter (30 rps), клиентская валидация границ полей (в т. ч. `limit` 1–1000 и `timeout` 0–90 в long polling).
+Не реализовано: клиентский rate-limiter (30 rps), клиентская валидация границ полей (в т. ч. `limit` 1–1000 и `timeout` 0–90 в long polling).
 
 ## [1.1.0] - 2026-03-25
 
