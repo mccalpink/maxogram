@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
-from pydantic import TypeAdapter
+import pytest
+from pydantic import TypeAdapter, ValidationError
 
+from maxogram.enums import Intent
 from maxogram.types.button import (
     Button,
     CallbackButton,
     ChatButton,
+    ClipboardButton,
     LinkButton,
+    MessageButton,
+    OpenAppButton,
     RequestContactButton,
     RequestGeoLocationButton,
 )
@@ -26,12 +31,14 @@ class TestButtonDiscriminator:
         assert isinstance(obj, CallbackButton)
         assert obj.text == "OK"
         assert obj.payload == "action_ok"
-        assert obj.intent == "default"
+        assert obj.intent is None
 
     def test_callback_with_intent(self) -> None:
-        obj = button_adapter.validate_python(
-            {"type": "callback", "text": "Delete", "payload": "del", "intent": "negative"}
-        )
+        """Given intent в ответе, When разбор, Then значение сохранено, есть предупреждение."""
+        with pytest.warns(DeprecationWarning):
+            obj = button_adapter.validate_python(
+                {"type": "callback", "text": "Delete", "payload": "del", "intent": "negative"}
+            )
         assert isinstance(obj, CallbackButton)
         assert obj.intent == "negative"
 
@@ -53,15 +60,57 @@ class TestButtonDiscriminator:
         assert isinstance(obj, RequestGeoLocationButton)
         assert obj.quick is True
 
-    def test_chat(self) -> None:
+    def test_message(self) -> None:
+        obj = button_adapter.validate_python({"type": "message", "text": "Say hi"})
+        assert isinstance(obj, MessageButton)
+        assert obj.text == "Say hi"
+
+    def test_open_app(self) -> None:
         obj = button_adapter.validate_python(
             {
-                "type": "chat",
-                "text": "Create chat",
-                "chat_title": "New chat",
-                "start_payload": "start_data",
+                "type": "open_app",
+                "text": "App",
+                "web_app": "my_bot",
+                "payload": "p-1",
+                "contact_id": 42,
             }
         )
+        assert isinstance(obj, OpenAppButton)
+        assert obj.web_app == "my_bot"
+        assert obj.payload == "p-1"
+        assert obj.contact_id == 42
+
+    def test_open_app_optional_fields(self) -> None:
+        obj = button_adapter.validate_python({"type": "open_app", "text": "App", "web_app": "b"})
+        assert isinstance(obj, OpenAppButton)
+        assert obj.payload is None
+        assert obj.contact_id is None
+
+    def test_open_app_requires_web_app(self) -> None:
+        with pytest.raises(ValidationError):
+            button_adapter.validate_python({"type": "open_app", "text": "App"})
+
+    def test_clipboard(self) -> None:
+        obj = button_adapter.validate_python(
+            {"type": "clipboard", "text": "Copy", "payload": "secret"}
+        )
+        assert isinstance(obj, ClipboardButton)
+        assert obj.payload == "secret"
+
+    def test_clipboard_requires_payload(self) -> None:
+        with pytest.raises(ValidationError):
+            button_adapter.validate_python({"type": "clipboard", "text": "Copy"})
+
+    def test_chat(self) -> None:
+        with pytest.warns(DeprecationWarning):
+            obj = button_adapter.validate_python(
+                {
+                    "type": "chat",
+                    "text": "Create chat",
+                    "chat_title": "New chat",
+                    "start_payload": "start_data",
+                }
+            )
         assert isinstance(obj, ChatButton)
         assert obj.chat_title == "New chat"
 
@@ -74,3 +123,64 @@ class TestButtonRoundTrip:
         assert isinstance(obj, CallbackButton)
         assert obj.text == "OK"
         assert obj.payload == "action"
+
+
+class TestDeprecations:
+    """Устаревшие: chat-кнопка и intent."""
+
+    def test_callback_dump_without_intent(self) -> None:
+        """Given кнопка без intent, When dump(exclude_none), Then intent не уходит."""
+        dumped = CallbackButton(text="t", payload="p").model_dump(exclude_none=True)
+        assert dumped == {"type": "callback", "text": "t", "payload": "p"}
+
+    def test_callback_intent_warns(self) -> None:
+        with pytest.warns(DeprecationWarning):
+            btn = CallbackButton(text="t", payload="p", intent=Intent.POSITIVE)
+        assert btn.intent == "positive"
+
+    def test_chat_button_warns(self) -> None:
+        with pytest.warns(DeprecationWarning):
+            ChatButton(text="Create")
+
+
+class TestNewButtonsSerialization:
+    def test_open_app_dump(self) -> None:
+        btn = OpenAppButton(text="App", web_app="bot", payload="x", contact_id=7)
+        assert btn.model_dump(exclude_none=True) == {
+            "type": "open_app",
+            "text": "App",
+            "web_app": "bot",
+            "payload": "x",
+            "contact_id": 7,
+        }
+
+    def test_open_app_dump_minimal(self) -> None:
+        btn = OpenAppButton(text="App", web_app="bot")
+        assert btn.model_dump(exclude_none=True) == {
+            "type": "open_app",
+            "text": "App",
+            "web_app": "bot",
+        }
+
+    def test_clipboard_dump(self) -> None:
+        btn = ClipboardButton(text="Copy", payload="abc")
+        assert btn.model_dump(exclude_none=True) == {
+            "type": "clipboard",
+            "text": "Copy",
+            "payload": "abc",
+        }
+
+    def test_message_dump(self) -> None:
+        assert MessageButton(text="Hi").model_dump() == {"type": "message", "text": "Hi"}
+
+
+class TestKeyboardParsing:
+    def test_keyboard_with_new_buttons(self) -> None:
+        """Given клавиатура с message/open_app/clipboard, When разбор, Then все типы распознаны."""
+        raw = [
+            [{"type": "message", "text": "m"}],
+            [{"type": "open_app", "text": "o", "web_app": "bot"}],
+            [{"type": "clipboard", "text": "c", "payload": "x"}],
+        ]
+        rows = TypeAdapter(list[list[Button]]).validate_python(raw)
+        assert [type(r[0]) for r in rows] == [MessageButton, OpenAppButton, ClipboardButton]
