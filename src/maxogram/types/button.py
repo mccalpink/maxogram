@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from typing import Annotated, Literal, Union
 
-from pydantic import Field
+from pydantic import Field, TypeAdapter
 
 from maxogram.enums import Intent
+from maxogram.types._tolerant import tolerant_union
 from maxogram.types.base import MaxObject
 
 
@@ -89,7 +90,17 @@ class ChatButton(MaxObject):
     uuid: int | None = None
 
 
-Button = Annotated[
+class UnknownButton(MaxObject):
+    """Кнопка неизвестного библиотеке типа.
+
+    Сохраняет ``type`` и сырые поля (доступны через ``model_extra``): новый тип кнопки
+    от Max не роняет сообщение целиком.
+    """
+
+    type: str
+
+
+_KnownButton = Annotated[
     Union[
         CallbackButton,
         LinkButton,
@@ -102,3 +113,19 @@ Button = Annotated[
     ],
     Field(discriminator="type"),
 ]
+
+Button = Annotated[
+    Union[
+        CallbackButton,
+        LinkButton,
+        RequestContactButton,
+        RequestGeoLocationButton,
+        MessageButton,
+        OpenAppButton,
+        ClipboardButton,
+        ChatButton,
+        UnknownButton,
+    ],
+    tolerant_union(TypeAdapter(_KnownButton), UnknownButton, "button"),
+]
+"""Кнопка: известные типы — discriminated union по ``type``, прочие — ``UnknownButton``."""

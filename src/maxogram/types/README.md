@@ -63,6 +63,7 @@ update = Update.model_validate(data)  # -> MessageCreatedUpdate
 
 - **`User.name` (D5).** В схеме v0.0.34 поля `name` нет, есть `first_name` (обязательно) и `last_name`. `name` остаётся `str` для совместимости: если API его не прислал, он собирается из `first_name` + `last_name`; если пришёл старый формат только с `name`, то `first_name = name`. `last_activity_time` может быть `None`.
 - **Пачка long polling (D4).** `GetUpdatesResult` разбирает `updates` по одному: неизвестный `update_type` пропускается с `WARNING`, невалидный апдейт — с `ERROR` (тип и поле), остальные события пачки не страдают; `marker` сохраняется всегда. Одно новое или битое событие больше не валит весь `GET /updates`.
+- **Неизвестные вложения, кнопки и разметка (R2).** Неизвестный `type` внутри сообщения разбирается в `UnknownAttachment` / `UnknownButton` / `UnknownMarkup` (сохраняют `type` и сырые поля в `model_extra`), остальное сообщение цело; в лог — один `WARNING` на тип («unknown attachment type 'x' in message_created»). Ошибка внутри известного типа по-прежнему `ValidationError`. Неизвестное право администратора остаётся строкой в `permissions`; `BotRemovedUpdate.user` необязателен.
 - **`CallbackButton.intent`** устарел: по умолчанию `None` и в запрос не попадает; явная передача — `DeprecationWarning`. `ChatButton` и `UpdateType.MESSAGE_CHAT_CREATED`/`MESSAGE_CONSTRUCTION_REQUEST`/`MESSAGE_CONSTRUCTED` — устаревшие (удаление в 2.0), `BotPatch` — заменён `BotCommandsPatch`.
 - **Вложение-картинка** имеет `type: "image"` (в API нет `photo`).
 

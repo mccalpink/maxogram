@@ -5,9 +5,17 @@ from __future__ import annotations
 import logging
 from typing import Annotated, Any, Literal, Union
 
-from pydantic import Field, TypeAdapter, ValidationError, field_validator
+from pydantic import (
+    Field,
+    TypeAdapter,
+    ValidationError,
+    ValidatorFunctionWrapHandler,
+    field_validator,
+)
+from pydantic.functional_validators import WrapValidator
 
 from maxogram.enums import ChatAdminPermission
+from maxogram.types._tolerant import update_type_scope
 from maxogram.types.base import MaxObject
 from maxogram.types.callback import Callback
 from maxogram.types.message import Message
@@ -130,12 +138,16 @@ class BotAddedUpdate(MaxObject):
 
 
 class BotRemovedUpdate(MaxObject):
-    """Update: бот удалён из чата."""
+    """Update: бот удалён из чата.
+
+    В схеме v0.0.34 `user` обязателен, но, как и у `bot_added`, API может его не прислать —
+    поле может быть `None`.
+    """
 
     update_type: Literal["bot_removed"] = "bot_removed"
     timestamp: int
     chat_id: int
-    user: User
+    user: User | None = None
     is_channel: bool = False
     user_locale: str | None = None
 
@@ -263,7 +275,14 @@ class BotAdminPermissionsChangedUpdate(MaxObject):
     bot_id: int
     is_channel: bool
     is_admin: bool
-    permissions: list[ChatAdminPermission] | None = None
+    permissions: list[ChatAdminPermission | str] | None = None
+
+
+def _scope_update_type(value: Any, handler: ValidatorFunctionWrapHandler) -> Any:
+    """Запомнить ``update_type`` на время разбора: он попадает в логи неизвестных вложений."""
+    update_type = value.get("update_type") if isinstance(value, dict) else None
+    with update_type_scope(update_type if isinstance(update_type, str) else None):
+        return handler(value)
 
 
 Update = Annotated[
@@ -292,6 +311,7 @@ Update = Annotated[
         BotAdminPermissionsChangedUpdate,
     ],
     Field(discriminator="update_type"),
+    WrapValidator(_scope_update_type),
 ]
 
 
