@@ -2,19 +2,41 @@
 
 from __future__ import annotations
 
+import warnings
+from contextlib import contextmanager
+from typing import TYPE_CHECKING
+
 from maxogram.enums import Intent
 from maxogram.types.attachment import InlineKeyboardAttachmentRequestWrapper
 from maxogram.types.button import (
     Button,
     CallbackButton,
     ChatButton,
+    ClipboardButton,
     LinkButton,
+    MessageButton,
+    OpenAppButton,
     RequestContactButton,
     RequestGeoLocationButton,
 )
 from maxogram.types.keyboard import InlineKeyboardAttachmentRequest
 
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
 __all__ = ["InlineKeyboardBuilder"]
+
+
+@contextmanager
+def _silence_model_deprecation() -> Iterator[None]:
+    """Подавить ``DeprecationWarning`` самой модели кнопки.
+
+    Билдер уже предупреждает сам (``stacklevel`` указывает на код пользователя),
+    поэтому предупреждение модели, указывающее внутрь Pydantic, было бы дублем.
+    """
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)
+        yield
 
 
 class InlineKeyboardBuilder:
@@ -38,7 +60,7 @@ class InlineKeyboardBuilder:
         text: str,
         *,
         payload: str | None = None,
-        intent: Intent = Intent.DEFAULT,
+        intent: Intent | None = None,
         url: str | None = None,
         request_contact: bool = False,
         request_geo_location: bool = False,
@@ -52,20 +74,27 @@ class InlineKeyboardBuilder:
         Args:
             text: Текст кнопки.
             payload: Callback-данные (создаёт CallbackButton).
-            intent: Визуальный стиль кнопки (только для CallbackButton).
+            intent: Устарело: в API v0.0.34 у кнопки нет визуального стиля
+                (до 2026-12-12 был ``Intent``). По умолчанию не передаётся;
+                явное значение вызывает ``DeprecationWarning``.
             url: URL ссылки (создаёт LinkButton).
             request_contact: Запросить контакт (создаёт RequestContactButton).
             request_geo_location: Запросить геолокацию (создаёт RequestGeoLocationButton).
             quick: Быстрая геолокация (только для RequestGeoLocationButton).
-            chat_title: Название чата (создаёт ChatButton).
-            chat_description: Описание чата (только для ChatButton).
-            start_payload: Стартовый payload (только для ChatButton).
+            chat_title: Устарело: кнопки ``chat`` нет в API v0.0.34
+                (удалена 2026-12-12). Название чата (создаёт ChatButton);
+                создание вызывает ``DeprecationWarning``.
+            chat_description: Устарело вместе с ``chat_title``.
+            start_payload: Устарело вместе с ``chat_title``.
 
         Returns:
             self для fluent API.
 
         Raises:
             ValueError: Если не удалось определить тип кнопки.
+
+        Для кнопок message, open_app и clipboard см. :meth:`message_button`,
+        :meth:`open_app_button` и :meth:`clipboard_button`.
         """
         btn: Button
         if url is not None:
@@ -75,23 +104,91 @@ class InlineKeyboardBuilder:
         elif request_geo_location:
             btn = RequestGeoLocationButton(text=text, quick=quick)
         elif chat_title is not None:
-            btn = ChatButton(
-                text=text,
-                chat_title=chat_title,
-                chat_description=chat_description,
-                start_payload=start_payload,
+            warnings.warn(
+                "Кнопка chat устарела: её нет в API v0.0.34 (удалена 2026-12-12)",
+                DeprecationWarning,
+                stacklevel=2,
             )
+            with _silence_model_deprecation():
+                btn = ChatButton(
+                    text=text,
+                    chat_title=chat_title,
+                    chat_description=chat_description,
+                    start_payload=start_payload,
+                )
         elif payload is not None:
-            btn = CallbackButton(text=text, payload=payload, intent=intent)
+            if intent is None:
+                btn = CallbackButton(text=text, payload=payload)
+            else:
+                warnings.warn(
+                    "Параметр intent устарел: в API v0.0.34 у кнопки нет стиля "
+                    "(удалён 2026-12-12)",
+                    DeprecationWarning,
+                    stacklevel=2,
+                )
+                with _silence_model_deprecation():
+                    btn = CallbackButton(text=text, payload=payload, intent=intent)
         else:
             msg = (
                 "Не удалось определить тип кнопки. "
                 "Укажите payload, url, request_contact, "
-                "request_geo_location или chat_title."
+                "request_geo_location или chat_title "
+                "(для message, open_app и clipboard — отдельные методы)."
             )
             raise ValueError(msg)
 
         self._buttons.append(btn)
+        return self
+
+    def message_button(self, text: str) -> InlineKeyboardBuilder:
+        """Добавить кнопку message.
+
+        По нажатию клиент отправляет от имени пользователя сообщение с текстом кнопки.
+
+        Args:
+            text: Текст кнопки (он же текст отправляемого сообщения).
+
+        Returns:
+            self для fluent API.
+        """
+        self._buttons.append(MessageButton(text=text))
+        return self
+
+    def open_app_button(
+        self,
+        text: str,
+        *,
+        web_app: str,
+        payload: str | None = None,
+        contact_id: int | None = None,
+    ) -> InlineKeyboardBuilder:
+        """Добавить кнопку open_app (открытие мини-приложения).
+
+        Args:
+            text: Текст кнопки.
+            web_app: Уникальное публичное имя бота, связанного с мини-приложением.
+            payload: Payload кнопки (``^[\\w-]*$``, до 512 символов).
+            contact_id: Уникальный идентификатор бота, связанного с мини-приложением.
+
+        Returns:
+            self для fluent API.
+        """
+        self._buttons.append(
+            OpenAppButton(text=text, web_app=web_app, payload=payload, contact_id=contact_id)
+        )
+        return self
+
+    def clipboard_button(self, text: str, *, payload: str) -> InlineKeyboardBuilder:
+        """Добавить кнопку clipboard (копирование payload в буфер обмена).
+
+        Args:
+            text: Текст кнопки.
+            payload: Текст, который клиент копирует в буфер обмена.
+
+        Returns:
+            self для fluent API.
+        """
+        self._buttons.append(ClipboardButton(text=text, payload=payload))
         return self
 
     def add(self, *buttons: Button) -> InlineKeyboardBuilder:
