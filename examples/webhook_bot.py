@@ -6,10 +6,15 @@
 - Graceful shutdown и auto-reconnect
 
 Запуск:
-    MAX_BOT_TOKEN=xxx poetry run python examples/webhook_bot.py
+    MAX_BOT_TOKEN=xxx WEBHOOK_URL=https://mybot.example.com/webhook \
+    WEBHOOK_SECRET=xxx poetry run python examples/webhook_bot.py
 
 Требования к production:
+- Max принимает вебхук только по https и порту 443 (URL подписки с другой
+  схемой или портом maxogram отклонит с ValueError)
 - HTTPS с CA-signed сертификатом (Let's Encrypt, etc.)
+- secret (WEBHOOK_SECRET): Max присылает его в заголовке X-Max-Bot-Api-Secret,
+  запросы без верного секрета получают 401
 - Nginx/Caddy как reverse proxy на порт 8080
 - IP-whitelist для Max API серверов (см. dev.max.ru)
 """
@@ -56,6 +61,9 @@ def main() -> None:
         print("Установите переменную окружения MAX_BOT_TOKEN")  # noqa: T201
         return
 
+    # Секрет вебхука — из окружения, не в коде; None — проверка отключена
+    secret = os.getenv("WEBHOOK_SECRET")
+
     bot = Bot(token=token)
     dp = Dispatcher()
     dp.include_router(router)
@@ -67,12 +75,13 @@ def main() -> None:
     manager = WebhookManager(
         dispatcher=dp,
         bot=bot,
-        host="0.0.0.0",   # слушаем на всех интерфейсах
-        port=8080,         # Nginx проксирует 443 → 8080
-        path="/webhook",   # endpoint для приёма обновлений
+        host="0.0.0.0",  # слушаем на всех интерфейсах
+        port=8080,  # Nginx проксирует 443 → 8080
+        path="/webhook",  # endpoint для приёма обновлений
+        secret=secret,  # проверка заголовка X-Max-Bot-Api-Secret
     )
 
-    # webhook_url — публичный HTTPS URL, доступный серверам Max
+    # webhook_url — публичный URL, только https и порт 443 (Max другие не принимает)
     # Пример: https://mybot.example.com/webhook
     webhook_url = os.getenv("WEBHOOK_URL", "https://mybot.example.com/webhook")
     manager.run(webhook_url)
