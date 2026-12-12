@@ -168,11 +168,16 @@ class TestEditMyInfo:
         """Создание EditMyInfo предупреждает; stacklevel указывает на этот файл."""
         with pytest.warns(DeprecationWarning, match="EditMyCommands") as rec:
             m = EditMyInfo(name="Bot")
+        assert len(rec) == 1
         assert rec[0].filename == __file__
         # Запрос прежний
         assert m.__api_path__ == "/me"
         assert m.__http_method__ == "PATCH"
         assert _body(m) == {"name": "Bot"}
+
+    def test_init_not_overridden(self) -> None:
+        """__init__ не переопределён: сохраняется типизированный __init__ Pydantic."""
+        assert "__init__" not in vars(EditMyInfo)
 
     def test_docstring_mentions_removal(self) -> None:
         assert EditMyInfo.__doc__ is not None

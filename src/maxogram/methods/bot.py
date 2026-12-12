@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import warnings
-from typing import Any, ClassVar
+from typing import ClassVar, Self
+
+from pydantic import model_validator
 
 from maxogram.methods.base import MaxMethod
 from maxogram.types.misc import PhotoAttachmentRequestPayload
@@ -49,10 +51,13 @@ class EditMyInfo(MaxMethod["BotInfo"]):
     commands: list[BotCommand] | None = None
     photo: PhotoAttachmentRequestPayload | None = None
 
-    def __init__(self, **data: Any) -> None:
+    @model_validator(mode="after")
+    def _warn_deprecated(self) -> Self:
+        """Предупредить об устаревании метода (PATCH /me удалён из API)."""
+        # stacklevel=3: валидатор -> BaseModel.__init__ -> код пользователя
         warnings.warn(
             "EditMyInfo устарел: PATCH /me удалён из API в июле 2026, используйте EditMyCommands",
             DeprecationWarning,
-            stacklevel=2,
+            stacklevel=3,
         )
-        super().__init__(**data)
+        return self
