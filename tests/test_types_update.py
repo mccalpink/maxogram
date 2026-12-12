@@ -455,3 +455,9 @@ class TestGetUpdatesResultResilience:
         )
         assert result.updates == []
         assert result.marker == 9
+
+    def test_ready_objects_pass_through(self) -> None:
+        """Given готовые объекты Update, Then остаются как есть."""
+        obj = update_adapter.validate_python(self.VALID_MUTED)
+        result = GetUpdatesResult(updates=[obj], marker=1)
+        assert result.updates == [obj]

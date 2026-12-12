@@ -310,6 +310,9 @@ class GetUpdatesResult(MaxObject):
             return value
         parsed: list[Any] = []
         for item in value:
+            if isinstance(item, MaxObject):
+                parsed.append(item)  # уже готовый объект (например, собран вручную)
+                continue
             if not isinstance(item, dict):
                 logger.error("Update пропущен: ожидался объект, получен %s", type(item).__name__)
                 continue
