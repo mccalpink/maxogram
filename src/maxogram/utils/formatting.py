@@ -21,6 +21,7 @@ from maxogram.types.markup import (
     HighlightedMarkup,
     LinkMarkup,
     MonospacedMarkup,
+    QuoteMarkup,
     StrikethroughMarkup,
     StrongMarkup,
     UnderlineMarkup,
@@ -38,6 +39,7 @@ __all__ = [
     "Italic",
     "Link",
     "Pre",
+    "Quote",
     "Strikethrough",
     "Text",
     "TextBuilder",
@@ -189,6 +191,29 @@ class Highlight(_MarkupNode):
         return HighlightedMarkup(from_=offset, length=length)
 
 
+class Quote(_Node):
+    """Цитата (QuoteMarkup).
+
+    Принимает строку или вложенный узел, например ``Quote(Text("а ") + Bold("б"))``.
+    В Markdown каждая строка цитаты получает префикс ``> `` (цитата должна
+    начинаться с новой строки), в HTML — тег ``<blockquote>``.
+    """
+
+    __slots__ = ("_child",)
+
+    def __init__(self, content: str | _Node) -> None:
+        super().__init__("")
+        self._child: _Node = Text(content) if isinstance(content, str) else content
+
+    def render(self, offset: int = 0) -> tuple[str, list[MarkupElement]]:
+        """Вернуть текст с QuoteMarkup, охватывающим весь вложенный текст."""
+        text, markup = self._child.render(offset)
+        if not text:
+            return "", []
+        quote = QuoteMarkup(from_=offset, length=len(text))
+        return text, [quote, *markup]
+
+
 class Link(_Node):
     """Текст-ссылка (LinkMarkup)."""
 
@@ -291,6 +316,9 @@ class TextBuilder:
 
 # --- Конвертеры ---
 
+# Схема ссылки-упоминания пользователя в Markdown/HTML
+_USER_URL = "max://user/{user_id}"
+
 # Маппинг типов узлов на HTML-теги
 _HTML_TAGS: dict[type[_Node], tuple[str, str]] = {
     Bold: ("<b>", "</b>"),
@@ -299,7 +327,7 @@ _HTML_TAGS: dict[type[_Node], tuple[str, str]] = {
     Pre: ("<pre>", "</pre>"),
     Strikethrough: ("<s>", "</s>"),
     Underline: ("<u>", "</u>"),
-    Heading: ("<b>", "</b>"),
+    Heading: ("<h1>", "</h1>"),
     Highlight: ("<mark>", "</mark>"),
 }
 
@@ -309,9 +337,9 @@ _MD_MARKERS: dict[type[_Node], tuple[str, str]] = {
     Italic: ("_", "_"),
     Code: ("`", "`"),
     Strikethrough: ("~~", "~~"),
-    Underline: ("__", "__"),
+    Underline: ("++", "++"),
     Heading: ("# ", ""),
-    Highlight: ("==", "=="),
+    Highlight: ("^^", "^^"),
 }
 
 
@@ -319,6 +347,9 @@ def _node_to_html(node: _Node) -> str:
     """Рекурсивно преобразовать узел в HTML."""
     if isinstance(node, _ConcatNode):
         return _node_to_html(node._left) + _node_to_html(node._right)
+
+    if isinstance(node, Quote):
+        return f"<blockquote>{_node_to_html(node._child)}</blockquote>"
 
     escaped = html_escape(node._text, quote=True)
 
@@ -330,7 +361,10 @@ def _node_to_html(node: _Node) -> str:
         return f'<a href="{url}">{escaped}</a>'
 
     if isinstance(node, UserMention):
-        return escaped
+        if node._user_id is None:
+            return escaped
+        url = _USER_URL.format(user_id=node._user_id)
+        return f'<a href="{url}">{escaped}</a>'
 
     tags = _HTML_TAGS.get(type(node))
     if tags:
@@ -365,8 +399,13 @@ def _node_to_markdown(node: _Node) -> str:
     if isinstance(node, Link):
         return f"[{node._text}]({node._url})"
 
+    if isinstance(node, Quote):
+        return "\n".join(f"> {line}" for line in _node_to_markdown(node._child).split("\n"))
+
     if isinstance(node, UserMention):
-        return node._text
+        if node._user_id is None:
+            return node._text
+        return f"[{node._text}]({_USER_URL.format(user_id=node._user_id)})"
 
     markers = _MD_MARKERS.get(type(node))
     if markers:
