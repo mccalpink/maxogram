@@ -1,14 +1,26 @@
-"""Тесты для types/update.py — Update discriminated union (13 типов)."""
+"""Тесты для types/update.py — Update discriminated union (22 типа)."""
 
 from __future__ import annotations
 
+import logging
+
+import pytest
 from pydantic import TypeAdapter
 
 from maxogram.types.update import (
     BotAddedUpdate,
+    BotAdminPermissionsChangedUpdate,
     BotRemovedUpdate,
     BotStartedUpdate,
+    BotStoppedUpdate,
     ChatTitleChangedUpdate,
+    CommentCreatedUpdate,
+    CommentEditedUpdate,
+    CommentRemovedUpdate,
+    DialogClearedUpdate,
+    DialogMutedUpdate,
+    DialogRemovedUpdate,
+    DialogUnmutedUpdate,
     GetUpdatesResult,
     MessageCallbackUpdate,
     MessageChatCreatedUpdate,
@@ -27,6 +39,7 @@ update_adapter = TypeAdapter(Update)
 USER_DATA = {
     "user_id": 111,
     "name": "Иван",
+    "first_name": "Иван",
     "is_bot": False,
     "last_activity_time": 1711000000000,
 }
@@ -245,3 +258,200 @@ class TestUpdateRoundTrip:
         obj2 = update_adapter.validate_python(dumped)
         assert isinstance(obj2, MessageCreatedUpdate)
         assert obj2.message.body.text == "Привет"
+
+
+NEW_EVENTS = [
+    (
+        "comment_created",
+        CommentCreatedUpdate,
+        {"message": MESSAGE_DATA},
+    ),
+    (
+        "comment_edited",
+        CommentEditedUpdate,
+        {"message": MESSAGE_DATA},
+    ),
+    (
+        "comment_removed",
+        CommentRemovedUpdate,
+        {"message_id": "mid_1", "chat_id": 222, "post_id": "mid_0", "user_id": 111},
+    ),
+    ("bot_stopped", BotStoppedUpdate, {"chat_id": 222, "user": USER_DATA, "user_locale": "ru"}),
+    ("dialog_cleared", DialogClearedUpdate, {"chat_id": 222, "user": USER_DATA}),
+    ("dialog_removed", DialogRemovedUpdate, {"chat_id": 222, "user": USER_DATA}),
+    (
+        "dialog_muted",
+        DialogMutedUpdate,
+        {"chat_id": 222, "user": USER_DATA, "muted_until": 1711999999000},
+    ),
+    ("dialog_unmuted", DialogUnmutedUpdate, {"chat_id": 222, "user": USER_DATA}),
+    (
+        "bot_admin_permissions_changed",
+        BotAdminPermissionsChangedUpdate,
+        {
+            "chat_id": 222,
+            "user_id": 111,
+            "bot_id": 999,
+            "is_channel": True,
+            "is_admin": True,
+            "permissions": ["read_all_messages", "write"],
+        },
+    ),
+]
+
+
+class TestNewUpdates:
+    """Новые события схемы v0.0.34."""
+
+    @pytest.mark.parametrize(("update_type", "cls", "fields"), NEW_EVENTS)
+    def test_parse(self, update_type: str, cls: type, fields: dict[str, object]) -> None:
+        """Given payload по схеме, When разбор, Then нужный класс."""
+        data = {"update_type": update_type, "timestamp": 1711000000000, **fields}
+        obj = update_adapter.validate_python(data)
+        assert isinstance(obj, cls)
+        assert obj.update_type == update_type
+
+    def test_comment_removed_fields(self) -> None:
+        data = {
+            "update_type": "comment_removed",
+            "timestamp": 1,
+            "message_id": "m",
+            "chat_id": 2,
+            "post_id": "p",
+            "user_id": 3,
+        }
+        obj = update_adapter.validate_python(data)
+        assert isinstance(obj, CommentRemovedUpdate)
+        assert (obj.message_id, obj.chat_id, obj.post_id, obj.user_id) == ("m", 2, "p", 3)
+
+    def test_dialog_muted_until(self) -> None:
+        data = {
+            "update_type": "dialog_muted",
+            "timestamp": 1,
+            "chat_id": 2,
+            "user": USER_DATA,
+            "muted_until": 5,
+        }
+        obj = update_adapter.validate_python(data)
+        assert isinstance(obj, DialogMutedUpdate)
+        assert obj.muted_until == 5
+
+    def test_admin_permissions(self) -> None:
+        data = {
+            "update_type": "bot_admin_permissions_changed",
+            "timestamp": 1,
+            "chat_id": 2,
+            "user_id": 3,
+            "bot_id": 4,
+            "is_channel": False,
+            "is_admin": False,
+        }
+        obj = update_adapter.validate_python(data)
+        assert isinstance(obj, BotAdminPermissionsChangedUpdate)
+        assert obj.permissions is None
+        assert obj.bot_id == 4
+
+
+class TestChangedFields:
+    """bot_added без user, is_channel у user_added/user_removed."""
+
+    def test_bot_added_without_user(self) -> None:
+        data = {"update_type": "bot_added", "timestamp": 1, "chat_id": 2, "is_channel": False}
+        obj = update_adapter.validate_python(data)
+        assert isinstance(obj, BotAddedUpdate)
+        assert obj.user is None
+
+    def test_bot_added_with_user(self) -> None:
+        data = {"update_type": "bot_added", "timestamp": 1, "chat_id": 2, "user": USER_DATA}
+        obj = update_adapter.validate_python(data)
+        assert isinstance(obj, BotAddedUpdate)
+        assert obj.user is not None
+        assert obj.user.user_id == 111
+
+    @pytest.mark.parametrize(
+        ("update_type", "cls"),
+        [("user_added", UserAddedUpdate), ("user_removed", UserRemovedUpdate)],
+    )
+    def test_is_channel(self, update_type: str, cls: type) -> None:
+        base = {"update_type": update_type, "timestamp": 1, "chat_id": 2, "user": USER_DATA}
+        with_flag = update_adapter.validate_python({**base, "is_channel": True})
+        assert isinstance(with_flag, cls)
+        assert with_flag.is_channel is True
+        default = update_adapter.validate_python(base)
+        assert default.is_channel is False
+
+
+class TestGetUpdatesResultResilience:
+    """D4: одно неизвестное/битое событие не валит пачку."""
+
+    VALID_MUTED = {
+        "update_type": "dialog_muted",
+        "timestamp": 1,
+        "chat_id": 2,
+        "user": USER_DATA,
+        "muted_until": 3,
+    }
+    VALID_CREATED = {"update_type": "message_created", "timestamp": 1, "message": MESSAGE_DATA}
+
+    def test_created_and_muted(self) -> None:
+        """Given [message_created, dialog_muted], Then разобраны оба."""
+        result = GetUpdatesResult.model_validate(
+            {"updates": [self.VALID_CREATED, self.VALID_MUTED], "marker": 5}
+        )
+        assert isinstance(result.updates[0], MessageCreatedUpdate)
+        assert isinstance(result.updates[1], DialogMutedUpdate)
+        assert result.marker == 5
+
+    def test_unknown_type_skipped_with_warning(self, caplog: pytest.LogCaptureFixture) -> None:
+        """Given неизвестный update_type, Then пропуск, warning с типом, marker на месте."""
+        future = {"update_type": "some_future_event", "timestamp": 1}
+        with caplog.at_level(logging.WARNING, logger="maxogram.types.update"):
+            result = GetUpdatesResult.model_validate(
+                {"updates": [future, self.VALID_MUTED], "marker": 42}
+            )
+        assert len(result.updates) == 1
+        assert isinstance(result.updates[0], DialogMutedUpdate)
+        assert result.marker == 42
+        warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
+        assert len(warnings) == 1
+        assert "some_future_event" in warnings[0].getMessage()
+
+    def test_broken_known_skipped_with_error(self, caplog: pytest.LogCaptureFixture) -> None:
+        """Given message_created без message, Then пропуск, error, валидное остаётся."""
+        broken = {"update_type": "message_created", "timestamp": 1}
+        with caplog.at_level(logging.WARNING, logger="maxogram.types.update"):
+            result = GetUpdatesResult.model_validate(
+                {"updates": [broken, self.VALID_MUTED], "marker": 7}
+            )
+        assert len(result.updates) == 1
+        assert isinstance(result.updates[0], DialogMutedUpdate)
+        assert result.marker == 7
+        errors = [r for r in caplog.records if r.levelno == logging.ERROR]
+        assert len(errors) == 1
+        assert "message_created" in errors[0].getMessage()
+
+    def test_non_dict_skipped_with_error(self, caplog: pytest.LogCaptureFixture) -> None:
+        """Given не-dict элемент, Then пропуск и error."""
+        with caplog.at_level(logging.WARNING, logger="maxogram.types.update"):
+            result = GetUpdatesResult.model_validate(
+                {"updates": ["junk", None, self.VALID_MUTED], "marker": 1}
+            )
+        assert len(result.updates) == 1
+        assert len([r for r in caplog.records if r.levelno == logging.ERROR]) == 2
+
+    def test_missing_update_type_skipped(self, caplog: pytest.LogCaptureFixture) -> None:
+        """Given dict без update_type, Then пропуск (error), пачка цела."""
+        with caplog.at_level(logging.WARNING, logger="maxogram.types.update"):
+            result = GetUpdatesResult.model_validate(
+                {"updates": [{"timestamp": 1}, self.VALID_MUTED]}
+            )
+        assert len(result.updates) == 1
+        assert result.marker is None
+        assert any(r.levelno == logging.ERROR for r in caplog.records)
+
+    def test_all_broken_keeps_marker(self) -> None:
+        result = GetUpdatesResult.model_validate(
+            {"updates": [{"update_type": "x", "timestamp": 1}], "marker": 9}
+        )
+        assert result.updates == []
+        assert result.marker == 9

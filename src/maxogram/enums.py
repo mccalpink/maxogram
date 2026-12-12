@@ -85,7 +85,7 @@ class AttachmentType(StrEnum):
 
 
 class UpdateType(StrEnum):
-    """Тип обновления (события) — 13 типов в Max Bot API."""
+    """Тип обновления (события): 19 типов схемы Max Bot API v0.0.34 + 3 устаревших."""
 
     MESSAGE_CREATED = "message_created"
     """Новое сообщение."""
@@ -96,11 +96,11 @@ class UpdateType(StrEnum):
     MESSAGE_REMOVED = "message_removed"
     """Сообщение удалено."""
     MESSAGE_CHAT_CREATED = "message_chat_created"
-    """Создан чат через ChatButton."""
+    """Создан чат через ChatButton. Устарело: нет в API v0.0.34."""
     MESSAGE_CONSTRUCTION_REQUEST = "message_construction_request"
-    """Запрос конструктора сообщений."""
+    """Запрос конструктора сообщений. Устарело: нет в API v0.0.34."""
     MESSAGE_CONSTRUCTED = "message_constructed"
-    """Конструктор завершил работу."""
+    """Конструктор завершил работу. Устарело: нет в API v0.0.34."""
     BOT_STARTED = "bot_started"
     """Пользователь начал диалог с ботом."""
     BOT_ADDED = "bot_added"
@@ -113,6 +113,24 @@ class UpdateType(StrEnum):
     """Пользователь удалён из чата."""
     CHAT_TITLE_CHANGED = "chat_title_changed"
     """Изменено название чата."""
+    COMMENT_CREATED = "comment_created"
+    """Создан комментарий к посту канала."""
+    COMMENT_EDITED = "comment_edited"
+    """Комментарий отредактирован."""
+    COMMENT_REMOVED = "comment_removed"
+    """Комментарий удалён."""
+    BOT_STOPPED = "bot_stopped"
+    """Пользователь остановил бота."""
+    DIALOG_CLEARED = "dialog_cleared"
+    """Пользователь очистил историю диалога."""
+    DIALOG_REMOVED = "dialog_removed"
+    """Пользователь удалил диалог."""
+    DIALOG_MUTED = "dialog_muted"
+    """Пользователь отключил уведомления диалога."""
+    DIALOG_UNMUTED = "dialog_unmuted"
+    """Пользователь включил уведомления диалога."""
+    BOT_ADMIN_PERMISSIONS_CHANGED = "bot_admin_permissions_changed"
+    """Изменились права администратора бота."""
 
 
 class MessageLinkType(StrEnum):
