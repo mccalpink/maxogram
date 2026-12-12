@@ -22,6 +22,7 @@ class Recipient(MaxObject):
     chat_id: int | None = None
     chat_type: ChatType
     user_id: int | None = None
+    post_id: str | None = None
 
 
 class MessageStat(MaxObject):
@@ -67,6 +68,7 @@ class Message(MaxObject):
     stat: MessageStat | None = None
     url: str | None = None
     constructor: User | None = None
+    """Нет в схеме v0.0.34; устарело."""
 
     @property
     def datetime(self) -> datetime:
