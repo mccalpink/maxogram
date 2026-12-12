@@ -7,10 +7,12 @@ from typing import TYPE_CHECKING, Any
 
 import aiohttp
 
+from maxogram.client._certs import create_default_ssl_context
 from maxogram.client.session.base import BaseSession
 from maxogram.exceptions import MaxNetworkError, MaxTooManyRequestsError
 
 if TYPE_CHECKING:
+    import ssl
     from collections.abc import AsyncGenerator
 
     from maxogram.methods.base import MaxMethod
@@ -26,23 +28,40 @@ class AiohttpSession(BaseSession):
     - Retry при 429 (Too Many Requests)
     - Proxy
     - Потоковое скачивание (stream_content)
+
+    TLS: домен `platform-api2.max.ru` с 19.07.2026 использует сертификат,
+    выпущенный УЦ Минцифры. По умолчанию сессия доверяет системному хранилищу,
+    certifi и корню «Russian Trusted Root CA» (см. `maxogram.client._certs`).
+    Контекст создаётся лениво один раз на сессию и применяется ко всем запросам
+    (API, загрузки, скачивания), в том числе через proxy. Чтобы задать своё
+    доверие, передайте `ssl_context=ssl.create_default_context(...)` — он
+    заменяет контекст по умолчанию целиком.
     """
 
     def __init__(
         self,
         proxy: str | None = None,
         max_retries: int = 3,
+        ssl_context: ssl.SSLContext | None = None,
         **kwargs: Any,
     ) -> None:
         super().__init__(**kwargs)
         self._proxy = proxy
+        self._ssl_context = ssl_context
         self._max_retries = max_retries
         self._session: aiohttp.ClientSession | None = None
+
+    def _get_ssl_context(self) -> ssl.SSLContext:
+        """Вернуть SSL-контекст сессии (по умолчанию создаётся лениво один раз)."""
+        if self._ssl_context is None:
+            self._ssl_context = create_default_ssl_context()
+        return self._ssl_context
 
     async def _get_session(self) -> aiohttp.ClientSession:
         """Получить или создать aiohttp ClientSession (lazy)."""
         if self._session is None or self._session.closed:
             self._session = aiohttp.ClientSession(
+                connector=aiohttp.TCPConnector(ssl=self._get_ssl_context()),
                 json_serialize=self._json_dumps,
             )
         return self._session

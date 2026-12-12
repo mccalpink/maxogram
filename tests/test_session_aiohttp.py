@@ -2,11 +2,18 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import ssl
 
 import aresponses
 import pytest
 
+from maxogram.client._certs import (
+    RUSSIAN_TRUSTED_ROOT_CA_PEM,
+    RUSSIAN_TRUSTED_ROOT_CA_SHA256,
+    create_default_ssl_context,
+)
 from maxogram.client.session.aiohttp import AiohttpSession
 from maxogram.enums import UploadType
 from maxogram.exceptions import (
@@ -705,4 +712,53 @@ class TestStreamContent:
                 chunks.append(chunk)
 
         assert b"".join(chunks) == b"ok"
+        await session.close()
+
+
+# --- SSL-контекст ---
+
+
+class TestSslContext:
+    """SSL-контекст сессии: система + certifi + корень Минцифры."""
+
+    def test_root_ca_fingerprint(self) -> None:
+        """Given PEM-константа, When считаем SHA-256 от DER, Then совпадает с отпечатком."""
+        der = ssl.PEM_cert_to_DER_cert(RUSSIAN_TRUSTED_ROOT_CA_PEM)
+        assert hashlib.sha256(der).hexdigest() == RUSSIAN_TRUSTED_ROOT_CA_SHA256
+
+    def test_default_context_trusts_russian_root(self) -> None:
+        """Given контекст по умолчанию, Then в нём есть корень Минцифры и строгая проверка."""
+        context = create_default_ssl_context()
+        names = {
+            value
+            for cert in context.get_ca_certs()
+            for rdn in cert["subject"]
+            for key, value in rdn
+            if key == "commonName"
+        }
+        assert "Russian Trusted Root CA" in names
+        assert context.verify_mode == ssl.CERT_REQUIRED
+        assert context.check_hostname is True
+
+    async def test_default_session_uses_default_context(self) -> None:
+        """Given сессия без ssl_context, When создаём ClientSession, Then коннектор получает
+        контекст с корнем Минцифры; контекст создаётся один раз на сессию."""
+        session = AiohttpSession()
+        client = await session._get_session()
+        context = client.connector._ssl  # type: ignore[union-attr]
+        assert isinstance(context, ssl.SSLContext)
+        assert any(
+            ("commonName", "Russian Trusted Root CA") in rdn
+            for cert in context.get_ca_certs()
+            for rdn in cert["subject"]
+        )
+        assert session._get_ssl_context() is context
+        await session.close()
+
+    async def test_custom_ssl_context_replaces_default(self) -> None:
+        """Given свой ssl_context, Then он уходит в коннектор как есть (в т.ч. при proxy)."""
+        custom = ssl.create_default_context()
+        session = AiohttpSession(ssl_context=custom, proxy="http://127.0.0.1:3128")
+        client = await session._get_session()
+        assert client.connector._ssl is custom  # type: ignore[union-attr]
         await session.close()
