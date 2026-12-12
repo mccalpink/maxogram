@@ -201,10 +201,9 @@ class TestQueryAlias:
 
             rsps.add("platform-api2.max.ru", "/messages", "GET", handler)
 
-            await session.make_request(
-                mock_bot,
-                GetMessages(from_=1000),
-            )
+            with pytest.warns(DeprecationWarning):
+                method = GetMessages(from_=1000)
+            await session.make_request(mock_bot, method)
 
         await session.close()
 
@@ -323,10 +322,9 @@ class TestHttpMethods:
                 ),
             )
 
-            result = await session.make_request(
-                mock_bot,
-                EditMyInfo(name="NewName"),
-            )
+            with pytest.warns(DeprecationWarning):
+                edit_method = EditMyInfo(name="NewName")
+            result = await session.make_request(mock_bot, edit_method)
 
         assert result.name == "NewName"
         await session.close()
